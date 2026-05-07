@@ -125,7 +125,8 @@ fi
 echo ""
 echo "[6] 项目结构"
 echo "----------------------------------------------"
-PROJECT_DIR="$(cd "$(dirname "$0")" && pwd)"
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+PROJECT_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
 
 [ -d "$PROJECT_DIR/backend" ] && check_item 0 "backend/ 目录" || check_item 1 "backend/ 目录缺失"
 [ -d "$PROJECT_DIR/frontend" ] && check_item 0 "frontend/ 目录" || check_item 1 "frontend/ 目录缺失"

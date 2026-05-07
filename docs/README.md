@@ -23,8 +23,8 @@ bash start.sh           # 启动所有服务
 
 **Windows 用户快速上传:**
 
-1. 编辑 `upload_to_autodl.ps1`，填入你的 AutoDL 实例信息
-2. 运行: `powershell -ExecutionPolicy Bypass -File .\upload_to_autodl.ps1`
+1. 编辑 `scripts/deployment/upload_to_autodl.ps1`，填入你的 AutoDL 实例信息
+2. 运行: `powershell -ExecutionPolicy Bypass -File .\scripts\deployment\upload_to_autodl.ps1`
 
 ---
 
@@ -41,7 +41,7 @@ bash start.sh           # 启动所有服务
 ## 技术架构
 
 ### 后端
-- **FastAPI** - 高性能 Web 框架
+- **FastAPI** - Web 框架
 - **Qwen3-VL** - 阿里通义千问多模态模型 (8B)
 - **SQLite** - 轻量级数据库
 - **Redis** - 天气数据缓存
@@ -51,7 +51,7 @@ bash start.sh           # 启动所有服务
 
 ### 前端
 - **React 19.1** - 现代化 UI 框架
-- **Vite** - 极速开发服务器
+- **Vite** - 前端开发服务器
 - **Axios** - HTTP 客户端
 
 ### AI 服务
@@ -154,9 +154,9 @@ AutoDL 实例访问:
 
 | 服务 | 端口 | 说明 |
 |------|------|------|
-| Frontend | 6006 | React 开发服务器 |
-| Backend API | 6008 | FastAPI + Qwen3-VL |
-| VTON Server | 8001 | CatVTON 虚拟试衣 |
+| Frontend | 6006 | React 开发服务器（AutoDL 对外映射） |
+| Backend API | 6008 | FastAPI + Qwen3-VL（AutoDL 对外映射） |
+| VTON Server | 8001 | CatVTON 虚拟试衣（**内部服务**，不对外暴露） |
 
 ---
 
@@ -230,10 +230,13 @@ fashion-recommendation/
 ├── ml/                  # AI 服务
 │   ├── CatVTON/         # 虚拟试衣模型
 │   └── vton_server.py   # VTON FastAPI 服务器
-├── autodl_install.sh    # AutoDL 自动安装脚本
+├── scripts/
+│   ├── deployment/
+│   │   └── autodl_install.sh  # AutoDL 自动安装脚本
+│   └── utils/
+│       └── check_env.sh       # 环境检查脚本
 ├── start.sh             # 启动脚本
-├── stop.sh              # 停止脚本
-└── check_env.sh         # 环境检查脚本
+└── stop.sh              # 停止脚本
 ```
 
 ---
@@ -274,6 +277,6 @@ MIT License
 
 遇到问题?
 1. 查看 [AutoDL 部署文档](./AUTODL_SETUP.md)
-2. 运行环境检查: `bash check_env.sh`
+2. 运行环境检查: `bash scripts/utils/check_env.sh`
 3. 查看日志: `tail -f logs/*.log`
 4. 提交 Issue

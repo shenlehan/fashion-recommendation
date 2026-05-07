@@ -1,17 +1,16 @@
-git 
 # RAG向量检索使用指南（多模态增强版）
 
 ## 功能概述
 
-已成功集成**多模态语义向量检索**功能（文本+图像），实现衣橱智能化检索，解决大衣橱场景下Prompt过载问题。
+本模块集成了**多模态语义向量检索**（文本+图像融合），解决衣橱规模较大时全量传入 Prompt 导致质量下降的问题。
 
-### 核心优势
-- **性能优化**：从全量查询改为分类平衡检索，7个类别各取3件，最多返回21件相关衣物
-- **多模态融合**：文本语义(768维) + CLIP图像特征(768维) = 1536维融合向量
-- **语义理解**：基于sentence-transformers，支持中英文语义匹配
-- **以图搜图**：支持图像查询，找到视觉相似的衣物
-- **降级保障**：向量检索失败时自动降级为全量查询
-- **自动同步**：上传/删除衣物时自动维护向量库
+### 主要特性
+- **分类平衡检索**：7个类别各取3件，最多返21件衣物，控制 Prompt 长度
+- **多模态向量**：文本语义(768维) + CLIP图像特征(768维) = 1536维融合向量
+- **中英文语义匹配**：基于 sentence-transformers，支持中英文查询
+- **以图搜图**：支持图像查询，查找视觉相似的衣物
+- **降级备用**：向量检索失败时自动降级为全量查询
+- **增量同步**：上传/删除衣物时自动更新向量库
 
 ---
 
@@ -24,9 +23,9 @@ cd backend
 pip install -r requirements.txt
 ```
 
-首次安装会下载：
-- `sentence-transformers` 模型（~420MB）
-- `CLIP` 图像模型（~600MB）
+> pip 仅安装 Python 库，模型权重需另行下载（详见下方「启动服务」步骤）：
+- `sentence-transformers` 库，模型权重 ~420MB
+- `CLIP` 库，模型权重 ~600MB
 - `chromadb` 向量数据库
 
 ### 2. 启动服务
@@ -38,9 +37,17 @@ cd backend
 uvicorn app.main:app --host 0.0.0.0 --port 6008 --reload
 ```
 
+> ⚠️ **注意**：系统采用强制离线模式，**必须在启动前预先下载模型**（~420MB sentence-transformers + ~600MB CLIP）。
+> 可通过 `autodl_install.sh` 自动下载，或手动执行：
+> ```bash
+> export HF_ENDPOINT=https://hf-mirror.com
+> python -c "from sentence_transformers import SentenceTransformer; SentenceTransformer('paraphrase-multilingual-mpnet-base-v2')"
+> python -c "from transformers import CLIPModel, CLIPProcessor; CLIPModel.from_pretrained('openai/clip-vit-base-patch32')"
+> ```
+
 ---
 
-## 📖 工作原理
+## 工作原理
 
 ### 向量生成流程
 
@@ -209,7 +216,7 @@ embedding_service.add_item(item_id=123, item={
     "color_en": "black",
     "material_en": "wool",
     "season": "fall/winter",
-    "category": "top"
+    "category": "mid_top"  # 必须是7类之一: inner_top/mid_top/outer_top/bottom/full_body/shoes/accessories
 })
 ```
 
@@ -217,7 +224,7 @@ embedding_service.add_item(item_id=123, item={
 
 ## 注意事项
 
-1. **首次启动慢**：第一次调用会下载sentence-transformers模型（~420MB），需等待2-5分钟
+1. **模型需预先下载**：系统采用**强制离线模式**（`TRANSFORMERS_OFFLINE=1`、`HF_HUB_OFFLINE=1`），不会自动联网下载。需在部署前通过 `export HF_ENDPOINT=https://hf-mirror.com` 手动下载 sentence-transformers（~420MB）和 CLIP（~600MB）模型到本地缓存，否则向量检索功能将自动降级为全量查询
 2. **向量库路径**：`chroma_data/` 目录已加入 `.gitignore`，不要提交到Git
 3. **降级策略**：向量检索失败会自动降级为全量查询，不影响主流程
 4. **用户隔离**：向量检索自动按user_id过滤，不会跨用户推荐
@@ -239,13 +246,13 @@ export HF_ENDPOINT=https://hf-mirror.com
 python -c "from transformers import CLIPModel, CLIPProcessor; CLIPModel.from_pretrained('openai/clip-vit-base-patch32'); CLIPProcessor.from_pretrained('openai/clip-vit-base-patch32')"
 ```
 
-### Q2: ChromaDB初始化报错
+### Q3: ChromaDB初始化报错
 ```powershell
 pip install chromadb --upgrade
 rm -r chroma_data  # 删除损坏的数据
 ```
 
-### Q3: 向量检索无结果
+### Q4: 向量检索无结果
 - 确认衣物有 `name_en`, `color_en`, `material_en` 等英文字段
 - 检查ChromaDB数据目录 `backend/chroma_data/` 是否存在
 - 尝试重新上传衣物生成向量

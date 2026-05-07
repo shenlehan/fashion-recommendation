@@ -552,7 +552,7 @@ def _get_openweather(city: str) -> Optional[Dict[str, Any]]:
     # 如果没有当日数据，使用未来24小时
     if not today_forecast:
       today_forecast = forecast_list[:8]
-      print(f"无当日数据，使甤24小时预报: {city}")
+      print(f"无当日数据，使用未来 24小时预报: {city}")
     
     # 提取所有温度值（使用筛选后的当日数据）
     temps = [item["main"]["temp"] for item in today_forecast]

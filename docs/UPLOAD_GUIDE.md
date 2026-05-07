@@ -7,7 +7,7 @@
 1. **打包代码 (在你的 Windows 电脑上)**
    ```powershell
    # 进入项目目录
-   cd C:\Users\22232\Desktop\fashion-recommendation
+   cd C:\Users\22232\Desktop\大创\项目文件\fashion-recommendation
    
    # 使用 7-Zip 或 WinRAR 压缩整个文件夹为 zip
    # 压缩后得到: fashion-recommendation.zip
@@ -34,10 +34,10 @@
    cd fashion-recommendation
    
    # 给脚本添加执行权限
-   chmod +x *.sh
+   chmod +x start.sh stop.sh scripts/deployment/autodl_install.sh scripts/utils/check_env.sh
    
    # 开始安装
-   bash autodl_install.sh
+   bash scripts/deployment/autodl_install.sh
    ```
 
 ---
@@ -55,7 +55,7 @@
 2. **使用 SCP 上传 (在 PowerShell 中)**
    ```powershell
    # 打包项目
-   Compress-Archive -Path "C:\Users\22232\Desktop\fashion-recommendation" -DestinationPath "fashion-recommendation.zip"
+   Compress-Archive -Path "C:\Users\22232\Desktop\大创\项目文件\fashion-recommendation" -DestinationPath "fashion-recommendation.zip"
    
    # 上传 (替换端口和地址)
    scp -P 12345 fashion-recommendation.zip root@region-x.autodl.com:/root/autodl-tmp/
@@ -67,8 +67,8 @@
    cd /root/autodl-tmp
    unzip fashion-recommendation.zip
    cd fashion-recommendation
-   chmod +x *.sh
-   bash autodl_install.sh
+   chmod +x start.sh stop.sh scripts/deployment/autodl_install.sh scripts/utils/check_env.sh
+   bash scripts/deployment/autodl_install.sh
    ```
 
 ---
@@ -79,7 +79,7 @@
 
 1. **推送代码到 GitHub/GitLab**
    ```powershell
-   cd C:\Users\22232\Desktop\fashion-recommendation
+   cd C:\Users\22232\Desktop\大创\项目文件\fashion-recommendation
    git init
    git add .
    git commit -m "Initial commit"
@@ -92,8 +92,8 @@
    cd /root/autodl-tmp
    git clone <你的仓库地址> fashion-recommendation
    cd fashion-recommendation
-   chmod +x *.sh
-   bash autodl_install.sh
+   chmod +x start.sh stop.sh scripts/deployment/autodl_install.sh scripts/utils/check_env.sh
+   bash scripts/deployment/autodl_install.sh
    ```
 
 ---
@@ -136,7 +136,7 @@ Remove-Item -Recurse -Force "*.pyc"
 
 ```bash
 cd /root/autodl-tmp/fashion-recommendation
-chmod +x autodl_install.sh start.sh stop.sh check_env.sh
+chmod +x start.sh stop.sh scripts/deployment/autodl_install.sh scripts/utils/check_env.sh
 ```
 
 ### 3. 持久化存储
@@ -158,26 +158,25 @@ cd /root/autodl-tmp/fashion-recommendation
 ls -la
 
 # 应该看到:
-# autodl_install.sh
 # start.sh
 # stop.sh
-# check_env.sh
+# scripts/
 # backend/
 # frontend/
 # ml/
 # ...
 ```
 
-然后执行环境检查:
+然后执行环境检查：
 
 ```bash
-bash check_env.sh
+bash scripts/utils/check_env.sh
 ```
 
-如果缺少依赖,运行安装脚本:
+如果缺少依赖,运行安装脚本：
 
 ```bash
-bash autodl_install.sh
+bash scripts/deployment/autodl_install.sh
 ```
 
 ---
@@ -193,7 +192,7 @@ $AUTODL_PORT = "12345"                 # 替换为你的 SSH 端口
 $AUTODL_USER = "root"
 
 # 项目路径
-$PROJECT_DIR = "C:\Users\22232\Desktop\fashion-recommendation"
+$PROJECT_DIR = "C:\Users\22232\Desktop\大创\项目文件\fashion-recommendation"
 
 # 1. 打包项目
 Write-Host "正在打包项目..." -ForegroundColor Green
@@ -210,9 +209,9 @@ ssh -p $AUTODL_PORT ${AUTODL_USER}@${AUTODL_HOST} @"
 cd /root/autodl-tmp
 unzip -o fashion-recommendation.zip
 cd fashion-recommendation
-chmod +x *.sh
+chmod +x start.sh stop.sh scripts/deployment/autodl_install.sh scripts/utils/check_env.sh
 echo '上传完成! 运行以下命令开始安装:'
-echo 'bash autodl_install.sh'
+echo 'bash scripts/deployment/autodl_install.sh'
 "@
 
 Write-Host "完成!" -ForegroundColor Green
@@ -249,4 +248,4 @@ find /root/autodl-tmp/fashion-recommendation -name "*.sh" -exec chmod +x {} \;
 
 ---
 
-现在你可以使用任意一种方法上传代码,然后运行 `bash autodl_install.sh` 安装环境!
+选择以上任意一种方式上传代码后，运行 `bash scripts/deployment/autodl_install.sh` 安装环境即可。

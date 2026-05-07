@@ -43,7 +43,7 @@ bash start.sh
 服务启动后访问:
 - 前端: `http://你的实例IP:6006`
 - 后端API: `http://你的实例IP:6008/docs`
-- VTON服务: `http://你的实例IP:8001`
+- VTON服务: 内部服务，AutoDL 仅映射了 6006/6008 端口，8001 不对外暴露，前端通过后端代理调用即可
 
 ---
 
@@ -58,7 +58,7 @@ conda create -n pytorch python=3.10 -y
 conda activate pytorch
 pip install torch==2.4.0 torchvision==0.19.0 -i https://pypi.tuna.tsinghua.edu.cn/simple
 
-# 前端 AI 环境 (CatVTON)
+# VTON 环境 (CatVTON)
 conda create -n catvton python=3.10 -y
 conda activate catvton
 pip install torch==2.4.0 torchvision==0.19.0 -i https://pypi.tuna.tsinghua.edu.cn/simple
@@ -133,16 +133,18 @@ huggingface-cli download booksforcharlie/stable-diffusion-inpainting --local-dir
 
 ### Step 4: 配置环境变量
 
-#### 5.1 后端环境变量
+#### 4.1 后端环境变量
 ```bash
-# backend/.env (如需要)
+# backend/.env
 cat > /root/autodl-tmp/fashion-recommendation/backend/.env << 'EOF'
-DATABASE_URL=sqlite:///./fashion.db
-VTON_SERVER_URL=http://localhost:8001
+# OpenWeatherMap API配置（必填，否则天气功能将使用mock数据）
+OPENWEATHER_API_KEY=你的OpenWeatherMap_API_Key
 EOF
 ```
 
-#### 5.2 前端环境变量
+> 注意：`VTON_SERVER_URL` 无需配置，试衣服务地址已硬编码为 `http://127.0.0.1:8001`。数据库路径默认为 `./fashion_recommendation.db`，无需配置。
+
+#### 4.2 前端环境变量
 ```bash
 # frontend/.env
 cat > /root/autodl-tmp/fashion-recommendation/frontend/.env << 'EOF'
@@ -312,7 +314,7 @@ AutoDL 自动映射所有端口,无需额外配置。
 访问地址:
 - `http://<实例IP>:6006` (前端)
 - `http://<实例IP>:6008` (后端)
-- `http://<实例IP>:8001` (VTON)
+- VTON 服务（端口8001）为内部服务，仅能在实例内部访问，AutoDL 未对外映射此端口
 
 ---
 

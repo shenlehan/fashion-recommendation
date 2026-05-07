@@ -35,7 +35,7 @@ bash autodl_install.sh
 **安装内容:**
 - 创建 `pytorch` 和 `catvton` 两个 Conda 环境
 - 安装 PyTorch 2.4.0 + CUDA 12.1
-- 安装后端依赖 (FastAPI, Qwen-VL)
+- 安装后端依赖 (FastAPI, Qwen3-VL)
 - 安装前端依赖 (React, Vite)
 - 安装 VTON 服务依赖 (CatVTON, Diffusers, Detectron2)
 - 初始化数据库
@@ -50,7 +50,7 @@ bash start.sh
 ```
 
 **启动的服务:**
-- VTON AI Server (端口 8001) - 虚拟试衣
+- VTON AI Server (端口 8001) - 虚拟试衣（内部服务，仅供后端调用）
 - Backend API (端口 6008) - FastAPI + Qwen3-VL
 - Frontend (端口 6006) - React 界面
 
@@ -185,15 +185,28 @@ cat /root/autodl-tmp/fashion-recommendation/frontend/.env
 
 ---
 
-## 模型自动下载说明
+## 模型下载说明
 
-**首次运行时会自动下载:**
-- Qwen3-VL (约 16GB) - 首次上传图片时下载
-- CatVTON (约 5GB) - 首次使用虚拟试衣时下载
-- DensePose (约 200MB) - 自动下载
-- Stable Diffusion Inpainting (约 4GB) - 自动下载
+> ⚠️ **重要**：系统采用强制离线模式，**模型不会自动下载**，必须在启动服务前预先下载到本地。
 
-**总计约 25GB,确保磁盘空间充足!**
+**需预先下载的模型：**
+- **Qwen3-VL**（约 16GB）- 调用 `huggingface-cli download Qwen/Qwen3-VL-8B-Instruct`
+- **CatVTON**（约 5GB）- 调用 `python download_model.py`
+- **DensePose**（约 200MB）- 调用 `python download_densepose.py`
+- **CLIP 模型**（约 600MB）- `autodl_install.sh` 已自动执行
+
+**手动下载命令（在 AutoDL 实例上执行）：**
+
+```bash
+export HF_ENDPOINT=https://hf-mirror.com
+# 下载 Qwen3-VL
+huggingface-cli download Qwen/Qwen3-VL-8B-Instruct --local-dir /root/qwen_model
+# 下载 CatVTON 相关模型
+cd /root/autodl-tmp/fashion-recommendation/ml
+conda activate catvton && python download_model.py
+```
+
+**空间需求总计约 21GB+，请确保磁盘空间充足！**
 
 ---
 
@@ -222,6 +235,7 @@ curl http://localhost:6008/health
 ```bash
 curl -X POST http://localhost:8001/process_tryon
 # 应返回 405 Method Not Allowed (正常,因为需要 POST multipart/form-data)
+# 注意: 8001 为内部服务，AutoDL 未映射此端口，仅能通过 localhost 测试
 ```
 
 ### 3. 测试前端
