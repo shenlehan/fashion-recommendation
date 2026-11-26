@@ -45,7 +45,7 @@ bash start.sh           # 启动所有服务
 - **Qwen3-VL** - 阿里通义千问多模态模型 (8B)
 - **SQLite** - 轻量级数据库
 - **Redis** - 天气数据缓存
-- **OpenWeatherMap API** - 天气数据源
+- **Open-Meteo** - 天气数据源
 - **APScheduler** - 定时任务调度
 - **httpx** - 异步HTTP客户端
 

@@ -66,11 +66,11 @@ pip install torch==2.4.0 torchvision==0.19.0 -i https://pypi.tuna.tsinghua.edu.c
 
 #### 1.2 安装 Node.js
 ```bash
-# 使用 NVM 安装 Node.js 18+
+# 使用 NVM 安装 Node.js 22（Vite 7 要求 22.12.0 或以上的 22.x 版本）
 curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.39.0/install.sh | bash
 source ~/.bashrc
-nvm install 18
-nvm use 18
+nvm install 22
+nvm use 22
 ```
 
 ### Step 2: 安装依赖
@@ -80,9 +80,6 @@ nvm use 18
 cd /root/autodl-tmp/fashion-recommendation/backend
 conda activate pytorch
 pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple
-
-# 安装 Qwen-VL
-pip install transformers>=4.37.0 accelerate qwen-vl-utils -i https://pypi.tuna.tsinghua.edu.cn/simple
 ```
 
 #### 2.2 AI 服务依赖 (CatVTON)
@@ -90,6 +87,8 @@ pip install transformers>=4.37.0 accelerate qwen-vl-utils -i https://pypi.tuna.t
 cd /root/autodl-tmp/fashion-recommendation/ml/CatVTON
 conda activate catvton
 pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple
+
+pip install fastapi uvicorn python-multipart
 
 # 安装 detectron2 (用于 DensePose)
 python -m pip install 'git+https://github.com/facebookresearch/detectron2.git'
@@ -134,13 +133,7 @@ huggingface-cli download booksforcharlie/stable-diffusion-inpainting --local-dir
 ### Step 4: 配置环境变量
 
 #### 4.1 后端环境变量
-```bash
-# backend/.env
-cat > /root/autodl-tmp/fashion-recommendation/backend/.env << 'EOF'
-# OpenWeatherMap API配置（必填，否则天气功能将使用mock数据）
-OPENWEATHER_API_KEY=你的OpenWeatherMap_API_Key
-EOF
-```
+天气数据来自 Open-Meteo，无需配置 API 密钥。
 
 > 注意：`VTON_SERVER_URL` 无需配置，试衣服务地址已硬编码为 `http://127.0.0.1:8001`。数据库路径默认为 `./fashion_recommendation.db`，无需配置。
 

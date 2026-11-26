@@ -38,7 +38,8 @@ function Conversation({ user, isUploading }) {
   const location = useLocation();
   const historyEndRef = useRef(null);
   const errorTimerRef = useRef(null);
-  const isInitializedRef = useRef(false); // 跟踪是否已初始化
+  const isInitializedRef = useRef(false);
+  const loadingSessionRef = useRef(false);
 
   // 从localStorage恢复状态
   const getStoredState = (key, defaultValue) => {
@@ -51,16 +52,10 @@ function Conversation({ user, isUploading }) {
   };
 
   // 核心状态
-  const [sessionId, setSessionId] = useState(() => {
-    try {
-      const stored = localStorage.getItem(`shared_${user.id}_sessionId`);
-      return stored ? JSON.parse(stored) : null;
-    } catch {
-      return null;
-    }
-  });
-  const [conversationHistory, setConversationHistory] = useState(() => getStoredState('conversationHistory', []));
-  const [itemsMap, setItemsMap] = useState(() => getStoredState('itemsMap', {}));
+  const [sessionId, setSessionId] = useState(null);
+  const [conversationHistory, setConversationHistory] = useState([]);
+  const [itemsMap, setItemsMap] = useState({});
+  const [lockedItemsBySession, setLockedItemsBySession] = useState(() => getStoredState('lockedItems', {}));
   const [adjustmentInput, setAdjustmentInput] = useState('');
   const [isAdjusting, setIsAdjusting] = useState(false);
   const [error, setError] = useState('');
@@ -98,6 +93,26 @@ function Conversation({ user, isUploading }) {
     message: ''
   });
 
+  const currentOutfitIndex = conversationHistory.findLastIndex(
+    (message) => message.role === 'assistant' && message.outfit_ids?.length > 0
+  );
+  const savedLockId = lockedItemsBySession[sessionId];
+  const lockedItem = conversationHistory[currentOutfitIndex]?.outfit_ids.includes(savedLockId)
+    ? itemsMap[savedLockId]
+    : null;
+
+  const setSessionLock = (targetSessionId, itemId) => {
+    setLockedItemsBySession((previous) => {
+      const next = { ...previous };
+      if (itemId === null) {
+        delete next[targetSessionId];
+      } else {
+        next[targetSessionId] = itemId;
+      }
+      return next;
+    });
+  };
+
   // 持久化状态
   useEffect(() => {
     if (sessionId) {
@@ -106,17 +121,16 @@ function Conversation({ user, isUploading }) {
   }, [sessionId, user.id]);
 
   useEffect(() => {
-    localStorage.setItem(`conversation_${user.id}_conversationHistory`, JSON.stringify(conversationHistory));
-    if (historyEndRef.current) {
-      historyEndRef.current.scrollIntoView({ behavior: 'smooth' });
-    }
-  }, [conversationHistory, user.id]);
+    historyEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [conversationHistory]);
 
   useEffect(() => {
-    if (itemsMap && Object.keys(itemsMap).length > 0) {
-      localStorage.setItem(`conversation_${user.id}_itemsMap`, JSON.stringify(itemsMap));
+    try {
+      localStorage.setItem(`conversation_${user.id}_lockedItems`, JSON.stringify(lockedItemsBySession));
+    } catch {
+      // 浏览器存储不可用时，锁定仍在当前页面生效。
     }
-  }, [itemsMap, user.id]);
+  }, [lockedItemsBySession, user.id]);
 
   // 错误自动清除
   useEffect(() => {
@@ -147,41 +161,16 @@ function Conversation({ user, isUploading }) {
 
   // 初始化:加载会话列表和用户照片
   useEffect(() => {
-    // 首次初始化加载会话列表和用户照片
     if (!isInitializedRef.current) {
       loadSessions();
       loadUserProfilePhoto();
       isInitializedRef.current = true;
-      
-      // 首次初始化时检查localStorage中的sessionId
-      let parsedStoredId = null;
-      try {
-        const storedSessionId = localStorage.getItem(`shared_${user.id}_sessionId`);
-        parsedStoredId = storedSessionId ? JSON.parse(storedSessionId) : null;
-      } catch (err) {
-        // localStorage读取或解析失败
-      }
-      
-      if (parsedStoredId) {
-        setSessionId(parsedStoredId);
-      }
     }
 
-    // 检查是否从推荐页面带来sessionId
-    const paramSessionId = location.state?.sessionId;
-    if (paramSessionId) {
-      let parsedStoredId = null;
-      try {
-        const storedSessionId = localStorage.getItem(`shared_${user.id}_sessionId`);
-        parsedStoredId = storedSessionId ? JSON.parse(storedSessionId) : null;
-      } catch (err) {
-        // localStorage读取失败
-      }
-      
-      // 路由参数优先级更高，不同时才切换
-      if (paramSessionId !== parsedStoredId) {
-        switchToSession(paramSessionId);
-      }
+    // 优先打开从推荐页选中的会话，刷新时从服务端恢复上次会话。
+    const initialSessionId = location.state?.sessionId || localStorage.getItem(`shared_${user.id}_sessionId`);
+    if (initialSessionId) {
+      switchToSession(initialSessionId);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user.id, location.state?.sessionId]);
@@ -318,12 +307,9 @@ function Conversation({ user, isUploading }) {
   };
 
   const switchToSession = async (newSessionId) => {
-    // 防止并发调用：正在加载时直接返回
-    if (loading) return;
-    
-    // 防止重复切换到当前会话
-    if (newSessionId === sessionId) return;
-    
+    if (loadingSessionRef.current || loading || isAdjusting || newSessionId === sessionId) return;
+
+    loadingSessionRef.current = true;
     try {
       setLoading(true);
       const data = await getSessionDetail(newSessionId, user.id);
@@ -331,12 +317,23 @@ function Conversation({ user, isUploading }) {
       setSessionId(data.session_id);
       setConversationHistory(data.conversation_history || []);
       setItemsMap(data.items_map || {});
+      if (location.state?.sessionId !== data.session_id) {
+        navigate('/conversation', { replace: true, state: { sessionId: data.session_id } });
+      }
       
       setShowSessionList(false);
     } catch (err) {
       console.error('切换会话失败:', err);
       setError('切换会话失败');
+      if (!sessionId && [404, 410].includes(err.response?.status)) {
+        localStorage.removeItem(`shared_${user.id}_sessionId`);
+        setSessionLock(newSessionId, null);
+        if (location.state?.sessionId === newSessionId) {
+          navigate('/conversation', { replace: true, state: null });
+        }
+      }
     } finally {
+      loadingSessionRef.current = false;
       setLoading(false);
     }
   };
@@ -352,7 +349,7 @@ function Conversation({ user, isUploading }) {
       return;
     }
 
-    if (isAdjusting) return;
+    if (isAdjusting || loading) return;
 
     // 保存用户输入
     const userInput = adjustmentInput.trim();
@@ -372,7 +369,7 @@ function Conversation({ user, isUploading }) {
       // 清空输入框
       setAdjustmentInput('');
       
-      const result = await adjustOutfit(sessionId, userInput, user.id);
+      const result = await adjustOutfit(sessionId, userInput, user.id, lockedItem?.id ?? null);
       
       // 后端返回的conversation_history是完整的历史记录
       if (result.conversation_history) {
@@ -399,6 +396,17 @@ function Conversation({ user, isUploading }) {
         setError(errorMsg);
         // 错误时移除乐观添加的用户消息
         setConversationHistory(prev => prev.slice(0, -1));
+        if (err.response?.status === 409 && lockedItem) {
+          setSessionLock(sessionId, null);
+          setAdjustmentInput(userInput);
+          try {
+            const latest = await getSessionDetail(sessionId, user.id);
+            setConversationHistory(latest.conversation_history || []);
+            setItemsMap(latest.items_map || {});
+          } catch {
+            // 保留错误提示和输入，供用户重试。
+          }
+        }
       }
     } finally {
       setIsAdjusting(false);
@@ -512,9 +520,11 @@ function Conversation({ user, isUploading }) {
   };
 
   const confirmDelete = async () => {
+    if (loading || isAdjusting) return;
     const { type, targetId } = deleteConfirmModal;
     setDeleteConfirmModal(prev => ({ ...prev, show: false }));
 
+    setLoading(true);
     try {
       if (type === 'message') {
         await deleteConversationMessage(sessionId, targetId, user.id);
@@ -560,6 +570,7 @@ function Conversation({ user, isUploading }) {
         );
         
         await deleteSession(targetId, user.id);
+        setSessionLock(targetId, null);
         
         if (targetId === sessionId) {
           clearCurrentSession();
@@ -574,6 +585,7 @@ function Conversation({ user, isUploading }) {
         setShowSessionList(false);
         
         const result = await deleteAllSessions(user.id);
+        setLockedItemsBySession({});
         
         clearCurrentSession();
         
@@ -585,6 +597,8 @@ function Conversation({ user, isUploading }) {
       if (type === 'session' || type === 'all') {
         await loadSessions();
       }
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -599,6 +613,7 @@ function Conversation({ user, isUploading }) {
   };
 
   const clearCurrentSession = () => {
+    if (sessionId) setSessionLock(sessionId, null);
     setSessionId(null);
     setConversationHistory([]);
     setItemsMap({});
@@ -606,9 +621,10 @@ function Conversation({ user, isUploading }) {
       localStorage.removeItem(`shared_${user.id}_sessionId`);
       localStorage.removeItem(`conversation_${user.id}_conversationHistory`);
       localStorage.removeItem(`conversation_${user.id}_itemsMap`);
-    } catch (err) {
-      // 静默失败，不影响功能
+    } catch {
+      // 存储不可用时依然可以清空页面会话。
     }
+    if (location.state?.sessionId) navigate('/conversation', { replace: true, state: null });
   };
 
   return (
@@ -645,7 +661,6 @@ function Conversation({ user, isUploading }) {
               <img src={tryOnResult} alt="虚拟试衣效果" />
             </div>
             <div className="modal-footer">
-              <p>由 CatVTON 图像生成技术驱动</p>
               <button className="btn-primary" onClick={() => window.open(tryOnResult)}>保存图片</button>
             </div>
           </div>
@@ -743,7 +758,9 @@ function Conversation({ user, isUploading }) {
 
         {/* 右侧对话区域 */}
         <div className="conversation-content">
-          {!sessionId ? (
+          {loading && !sessionId ? (
+            <div className="no-session-placeholder">正在加载会话…</div>
+          ) : !sessionId ? (
             <div className="no-session-placeholder">
               <h2>开始对话调整</h2>
               <p>请先在推荐页面生成初始推荐,然后选择一组方案后开始对话</p>
@@ -872,6 +889,17 @@ function Conversation({ user, isUploading }) {
                                       </div>
                                     )}
                                     <p>{item.name}</p>
+                                    {index === currentOutfitIndex && (
+                                      <button
+                                        type="button"
+                                        className="outfit-lock-button"
+                                        aria-pressed={lockedItem?.id === itemId}
+                                        disabled={loading || isAdjusting || isManagingMessages}
+                                        onClick={() => setSessionLock(sessionId, lockedItem?.id === itemId ? null : itemId)}
+                                      >
+                                        {lockedItem?.id === itemId ? '已锁定' : '锁定'}
+                                      </button>
+                                    )}
                                   </div>
                                 );  
                               })}
@@ -893,6 +921,19 @@ function Conversation({ user, isUploading }) {
               {/* 调整输入区 */}
               <div className="adjustment-input-area">
                 <h3>继续调整穿搭</h3>
+                {lockedItem && (
+                  <div className="adjustment-lock">
+                    <span>已锁定 <strong>{lockedItem.name}</strong></span>
+                    <button
+                      type="button"
+                      className="outfit-lock-button"
+                      onClick={() => setSessionLock(sessionId, null)}
+                      disabled={loading || isAdjusting}
+                    >
+                      解除锁定
+                    </button>
+                  </div>
+                )}
                 <div className="adjustment-examples">
                   <p>你可以说:</p>
                   <div className="example-tags">

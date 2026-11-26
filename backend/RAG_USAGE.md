@@ -24,7 +24,7 @@ pip install -r requirements.txt
 ```
 
 > pip 仅安装 Python 库，模型权重需另行下载（详见下方「启动服务」步骤）：
-- `sentence-transformers` 库，模型权重 ~420MB
+- `sentence-transformers` 库，模型权重 约 1.1 GB
 - `CLIP` 库，模型权重 ~600MB
 - `chromadb` 向量数据库
 
@@ -37,12 +37,12 @@ cd backend
 uvicorn app.main:app --host 0.0.0.0 --port 6008 --reload
 ```
 
-> ⚠️ **注意**：系统采用强制离线模式，**必须在启动前预先下载模型**（~420MB sentence-transformers + ~600MB CLIP）。
+> 检索模型从本地缓存离线加载。文本模型（约 1.1 GB）支持衣橱与搭配案例检索，CLIP（约 600 MB）为衣橱补充图像特征。
 > 可通过 `autodl_install.sh` 自动下载，或手动执行：
 > ```bash
 > export HF_ENDPOINT=https://hf-mirror.com
-> python -c "from sentence_transformers import SentenceTransformer; SentenceTransformer('paraphrase-multilingual-mpnet-base-v2')"
-> python -c "from transformers import CLIPModel, CLIPProcessor; CLIPModel.from_pretrained('openai/clip-vit-base-patch32')"
+> python -c "from sentence_transformers import SentenceTransformer; SentenceTransformer('sentence-transformers/paraphrase-multilingual-mpnet-base-v2', device='cpu')"
+> python -c "from transformers import CLIPModel, CLIPProcessor; CLIPModel.from_pretrained('openai/clip-vit-base-patch32', revision='refs/pr/66', use_safetensors=True); CLIPProcessor.from_pretrained('openai/clip-vit-base-patch32', revision='refs/pr/66')"
 > ```
 
 ---
@@ -224,7 +224,7 @@ embedding_service.add_item(item_id=123, item={
 
 ## 注意事项
 
-1. **模型需预先下载**：系统采用**强制离线模式**（`TRANSFORMERS_OFFLINE=1`、`HF_HUB_OFFLINE=1`），不会自动联网下载。需在部署前通过 `export HF_ENDPOINT=https://hf-mirror.com` 手动下载 sentence-transformers（~420MB）和 CLIP（~600MB）模型到本地缓存，否则向量检索功能将自动降级为全量查询
+1. **模型需预先下载**：系统采用**强制离线模式**（`TRANSFORMERS_OFFLINE=1`、`HF_HUB_OFFLINE=1`），不会自动联网下载。需在部署前通过 `export HF_ENDPOINT=https://hf-mirror.com` 手动下载 sentence-transformers（约 1.1 GB）和 CLIP（~600MB）模型到本地缓存，否则向量检索功能将自动降级为全量查询
 2. **向量库路径**：`chroma_data/` 目录已加入 `.gitignore`，不要提交到Git
 3. **降级策略**：向量检索失败会自动降级为全量查询，不影响主流程
 4. **用户隔离**：向量检索自动按user_id过滤，不会跨用户推荐
@@ -243,7 +243,7 @@ pip install sentence-transformers transformers --upgrade
 ```powershell
 # 使用镜像下载
 export HF_ENDPOINT=https://hf-mirror.com
-python -c "from transformers import CLIPModel, CLIPProcessor; CLIPModel.from_pretrained('openai/clip-vit-base-patch32'); CLIPProcessor.from_pretrained('openai/clip-vit-base-patch32')"
+python -c "from transformers import CLIPModel, CLIPProcessor; CLIPModel.from_pretrained('openai/clip-vit-base-patch32', revision='refs/pr/66', use_safetensors=True); CLIPProcessor.from_pretrained('openai/clip-vit-base-patch32', revision='refs/pr/66')"
 ```
 
 ### Q3: ChromaDB初始化报错

@@ -100,9 +100,6 @@ cd "$PROJECT_DIR/backend"
 echo "安装后端依赖 (FastAPI + Redis + RAG多模态向量检索)..."
 pip install -r requirements.txt -i $PIP_INDEX
 
-echo "安装 Qwen-VL 相关库..."
-pip install accelerate>=0.20.0 qwen-vl-utils einops timm -i $PIP_INDEX
-
 echo "✓ 后端依赖安装完成"
 
 # 检查Redis并提示
@@ -118,18 +115,22 @@ echo ""
 
 # 初始化数据库
 echo "初始化数据库..."
-python init_db.py
+python -c 'from app.core.database import init_db; init_db()'
 echo "✓ 数据库初始化完成"
 
-# 下载CLIP模型（RAG多模态向量检索需要）
+# 后端以离线模式读取缓存，先准备衣橱检索和案例检索所需的向量模型。
 echo ""
-echo "下载CLIP图像模型 (用于RAG多模态检索)..."
-python download_clip.py
-if [ $? -eq 0 ]; then
-    echo "✓ CLIP模型下载完成"
+echo "准备文本向量模型和 CLIP 模型..."
+export HF_ENDPOINT=https://hf-mirror.com
+if python -c "from sentence_transformers import SentenceTransformer; SentenceTransformer('sentence-transformers/paraphrase-multilingual-mpnet-base-v2', device='cpu')"; then
+    echo "✓ 文本向量模型已准备就绪"
 else
-    echo "⚠️  CLIP模型下载失败，将降级为纯文本向量检索"
-    echo "   可以稍后手动下载: cd backend && python download_clip.py"
+    echo "⚠️  文本模型未准备好，搭配案例暂不可用。请参考 backend/RAG_USAGE.md。"
+fi
+if python -c "from transformers import CLIPModel, CLIPProcessor; model = 'openai/clip-vit-base-patch32'; revision = 'refs/pr/66'; CLIPModel.from_pretrained(model, revision=revision, use_safetensors=True); CLIPProcessor.from_pretrained(model, revision=revision)"; then
+    echo "✓ CLIP 模型已准备就绪"
+else
+    echo "⚠️  CLIP 未准备好，衣橱和搭配案例仍可使用文本检索。"
 fi
 
 # ===== 5. 安装 VTON 服务依赖 =====
@@ -146,6 +147,7 @@ export HF_ENDPOINT=https://hf-mirror.com
 echo "安装 CatVTON 依赖..."
 cd CatVTON
 pip install -r requirements.txt -i $PIP_INDEX
+pip install fastapi uvicorn python-multipart
 
 echo "安装 detectron2 (用于 DensePose)..."
 # 方法1: 尝试预编译包
@@ -176,25 +178,22 @@ echo ""
 echo "[6/6] 安装前端依赖..."
 echo "----------------------------------------------"
 
-# 检查 Node.js
-if ! command -v node &> /dev/null; then
-    echo "❌ 未找到 Node.js! 正在通过 NVM 安装..."
-    
-    # 安装 NVM
-    curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.39.0/install.sh | bash
-    
-    # 加载 NVM
-    export NVM_DIR="$HOME/.nvm"
-    [ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh"
-    
-    # 安装 Node.js 18
-    nvm install 18
-    nvm use 18
-    echo "✓ Node.js 安装完成"
-else
-    NODE_VERSION=$(node -v)
-    echo "✓ 已安装 Node.js $NODE_VERSION"
+# Vite 7 支持 Node.js 20.19.x 及后续 20.x，或 Node.js 22.12.0 及以上。
+export NVM_DIR="$HOME/.nvm"
+if [ -s "$NVM_DIR/nvm.sh" ]; then
+    . "$NVM_DIR/nvm.sh"
 fi
+if ! command -v node &> /dev/null ||
+   ! node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit((major === 20 && minor >= 19) || (major === 22 && minor >= 12) || major > 22 ? 0 : 1)'; then
+    echo "正在通过 NVM 准备 Node.js 22..."
+    if ! command -v nvm &> /dev/null; then
+        curl -fsSL https://raw.githubusercontent.com/nvm-sh/nvm/v0.39.0/install.sh | bash
+        . "$NVM_DIR/nvm.sh"
+    fi
+    nvm install 22
+    nvm alias default 22
+fi
+echo "✓ 使用 Node.js $(node -v)"
 
 cd "$PROJECT_DIR/frontend"
 
@@ -208,10 +207,7 @@ echo "✓ 前端依赖安装完成"
 echo ""
 echo "[额外] 下载模型权重..."
 echo "----------------------------------------------"
-echo "⚠ 模型文件较大 (~20GB),首次启动时会自动下载"
-echo "  如需手动下载,请执行:"
-echo "  cd $PROJECT_DIR/ml && conda activate catvton"
-echo "  python download_model.py"
+echo "Qwen3-VL 需在第一次推荐前准备本地权重，下载步骤见脚本末尾。"
 echo ""
 
 # 创建日志目录
@@ -239,18 +235,18 @@ echo "  - Backend API: 6008"
 echo "  - VTON Server: 8001"
 echo ""
 echo "💡 提示:"
-echo "  - 系统采用强制离线模式，模型不会自动下载"
+echo "  - 后端加载 Qwen3-VL 和向量模型时使用本地缓存"
 echo "  - 需先手动下载 Qwen3-VL (~16GB) 到 /root/qwen_model:"
 echo "      export HF_ENDPOINT=https://hf-mirror.com"
 echo "      huggingface-cli download Qwen/Qwen3-VL-8B-Instruct --local-dir /root/qwen_model"
 echo "  - 需先手动下载 CatVTON 模型 (~5GB):"
 echo "      cd $PROJECT_DIR/ml && conda activate catvton && python download_model.py"
-echo "  - CLIP 模型 (~600MB) 已由本脚本自动下载"
+echo "  - 文本向量模型与 CLIP 的下载结果见上方日志"
 echo "  - 预计总空间: ~21GB+，请确保磁盘空间充足"
 echo "  - Redis缓存(可选): 会自动降级为内存缓存，不影响使用"
 echo ""
 echo "🔧 故障排查:"
-echo "  - 查看详细文档: cat AUTODL_SETUP.md"
+echo "  - 查看详细文档: cat docs/AUTODL_SETUP.md"
 echo "  - 端口占用: netstat -tulnp | grep -E '6006|6008|8001'"
 echo "  - GPU状态: nvidia-smi"
 echo ""

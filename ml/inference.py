@@ -214,71 +214,146 @@ JSON:
         "material_en": "unknown"
       }
 
+  @staticmethod
+  def _format_prompt_wardrobe(wardrobe_items: List[Dict[str, Any]]) -> tuple[str, List[Dict[str, Any]]]:
+    categorized = {}
+    for item in wardrobe_items:
+      categorized.setdefault(item.get("category"), []).append(item)
+
+    category_order = [
+      ("inner_top", "INNER LAYER"),
+      ("mid_top", "MID LAYER"),
+      ("outer_top", "OUTER LAYER"),
+      ("bottom", "BOTTOM"),
+      ("full_body", "FULL BODY"),
+      ("shoes", "SHOES"),
+      ("socks", "SOCKS"),
+      ("accessories", "ACCESSORIES"),
+      ("underwear", "UNDERWEAR"),
+    ]
+
+    groups = [(label, categorized.pop(category, [])) for category, label in category_order]
+    groups.append(("OTHER ITEMS", [item for items in categorized.values() for item in items]))
+
+    wardrobe_sections = []
+    numbered_items = []
+    for label, items in groups:
+      if not items:
+        continue
+
+      lines = []
+      for item in items:
+        numbered_items.append(item)
+        english_name = item.get("name_en")
+        name = item.get("name") or english_name or "Unknown"
+        if english_name and english_name != name:
+          name = f"{name} / {english_name}"
+        color = item.get("color_en") or item.get("color") or "unknown"
+        material = item.get("material_en") or item.get("material") or "unknown"
+        attributes = [color, material]
+        if item.get("season"):
+          attributes.append(f"Seasons: {item['season']}")
+        lines.append(f"{len(numbered_items)}. {name} ({', '.join(attributes)})")
+
+      wardrobe_sections.append(label + ":\n" + "\n".join(lines))
+
+    return "\n\n".join(wardrobe_sections), numbered_items
+
+  @staticmethod
+  def _format_prompt_weather(weather: Dict[str, Any]) -> str:
+    if weather.get("is_fallback"):
+      return "Forecast unavailable. Use the occasion and clothing preferences without assuming current weather."
+
+    parts = []
+    temp_min = weather.get("temp_min")
+    temp_max = weather.get("temp_max")
+    if temp_min is not None and temp_max is not None:
+      parts.append(f"Temperature: {temp_min}~{temp_max}°C")
+    elif temp_min is not None or temp_max is not None:
+      temperature = temp_min if temp_min is not None else temp_max
+      parts.append(f"Temperature: {temperature}°C")
+
+    for key, label, unit in (
+      ("condition", "Condition", ""),
+      ("humidity", "Humidity", "%"),
+      ("wind_speed", "Wind", " m/s"),
+      ("rain_prob", "Rain probability", "%"),
+    ):
+      value = weather.get(key)
+      if value is not None and value != "":
+        parts.append(f"{label}: {value}{unit}")
+
+    return ", ".join(parts) or "Forecast unavailable."
+
+  def _resolve_outfits(
+      self,
+      raw_outfits: Any,
+      numbered_items: List[Dict[str, Any]],
+      carry_over_ids: Optional[List[int]] = None,
+  ) -> List[Dict[str, Any]]:
+    if not isinstance(raw_outfits, list):
+      return []
+
+    outfits = []
+    seen_outfits = set()
+    for outfit in raw_outfits:
+      if not isinstance(outfit, dict) or not isinstance(outfit.get("items"), list):
+        continue
+
+      items = {}
+      for index in outfit["items"]:
+        if type(index) is int and 1 <= index <= len(numbered_items):
+          item = numbered_items[index - 1]
+          items[item["id"]] = item
+      if not items:
+        continue
+
+      selected = list(items.values())
+      if carry_over_ids:
+        selected = self._ensure_required_categories(selected, carry_over_ids, numbered_items)
+      signature = frozenset(item["id"] for item in selected)
+      if signature in seen_outfits:
+        continue
+
+      seen_outfits.add(signature)
+      description = outfit.get("description")
+      outfits.append({
+        "items": selected,
+        "description": description if isinstance(description, str) else "",
+      })
+    return outfits
+
+  @staticmethod
+  def _format_styling_references(references: Optional[List[Dict[str, str]]]) -> str:
+    if not references:
+      return ""
+
+    examples = [
+      {
+        "season": reference["season"],
+        "occasion": reference["occasion"],
+        "description": reference["description"],
+      }
+      for reference in references
+    ]
+    return (
+      "\n\nFASHIONSTYLIST REFERENCE OUTFITS:\n"
+      "Use these examples as inspiration for styling. Follow the user's request and lock, "
+      "and choose item numbers only from the current wardrobe.\n"
+      + json.dumps(examples, ensure_ascii=False)
+    )
+
   def generate_outfit_recommendation(
       self,
       wardrobe_items: List[Dict[str, Any]],
       weather: Dict[str, Any],
       user_profile: Dict[str, Any],
-      preferences: Optional[Dict[str, Any]] = None
+      preferences: Optional[Dict[str, Any]] = None,
+      styling_references: Optional[List[Dict[str, str]]] = None,
   ) -> Dict[str, Any]:
-    # 按类别分组衣物（减少LLM搜索成本）
-    categorized = {}
-    for item in wardrobe_items:
-      category = item.get('category', 'unknown')
-      if category not in categorized:
-        categorized[category] = []
-      categorized[category].append(item)
-    
-    # 构建分类展示的衣物列表
-    wardrobe_sections = []
-    item_counter = 0
-    
-    # 定义类别顺序和标签
-    category_order = [
-      ('inner_top', 'INNER LAYER'),
-      ('mid_top', 'MID LAYER'),
-      ('outer_top', 'OUTER LAYER'),
-      ('bottom', 'BOTTOM'),
-      ('full_body', 'FULL BODY'),
-      ('shoes', 'SHOES'),
-      ('socks', 'SOCKS'),
-      ('accessories', 'ACCESSORIES'),
-      ('underwear', 'UNDERWEAR')
-    ]
-    
-    for category_key, category_label in category_order:
-      items = categorized.get(category_key, [])
-      if items:
-        items_text = []
-        for item in items:
-          item_counter += 1
-          items_text.append(
-            f"{item_counter}. {item.get('name_en', 'Unknown')} "
-            f"({item.get('color_en', 'unknown')}, {item.get('material_en', 'unknown')})"
-          )
-        wardrobe_sections.append(f"{category_label}:\n" + "\n".join(items_text))
-    
-    wardrobe_text = "\n\n".join(wardrobe_sections)
+    wardrobe_text, numbered_items = self._format_prompt_wardrobe(wardrobe_items)
 
-    # 构建天气信息文本（使用正确的字段名）
-    temp_max = weather.get('temp_max', 'N/A')
-    temp_min = weather.get('temp_min', 'N/A')
-    condition = weather.get('condition', 'N/A')
-    humidity = weather.get('humidity', 'N/A')
-    wind_speed = weather.get('wind_speed', 'N/A')
-    rain_prob = weather.get('rain_prob', 0)
-    
-    weather_parts = [f"Temperature: {temp_min}~{temp_max}°C"]
-    weather_parts.append(f"Condition: {condition}")
-    
-    if humidity != 'N/A':
-      weather_parts.append(f"Humidity: {humidity}%")
-    if wind_speed != 'N/A':
-      weather_parts.append(f"Wind: {wind_speed}m/s")
-    if rain_prob > 0:
-      weather_parts.append(f"Rain probability: {rain_prob}%")
-    
-    weather_text = ", ".join(weather_parts)
+    weather_text = self._format_prompt_weather(weather)
 
     # 生成用户信息文本
     user_parts = []
@@ -304,6 +379,7 @@ JSON:
     
     user_text = ", ".join(user_parts) if user_parts else "No user profile available"
 
+    special_request = (preferences or {}).get("custom_request")
     pref_text = ""
     if preferences:
       pref_parts = []
@@ -313,26 +389,35 @@ JSON:
         pref_parts.append(f"Style: {preferences['style']}")
       if preferences.get('color_preference'):
         pref_parts.append(f"Color tone: {preferences['color_preference']}")
+      if special_request:
+        pref_parts.append(f"Special clothing request: {json.dumps(special_request, ensure_ascii=False)}")
       if pref_parts:
-        pref_text = f"\n\nUser Preferences:\n" + "\n".join(pref_parts)
+        pref_text = "\n\nUSER PREFERENCES:\n" + "\n".join(pref_parts)
 
+    reference_text = self._format_styling_references(styling_references)
     prompt = f"""Create outfit recommendations based on:
 
 USER: {user_text}
 WEATHER: {weather_text}
 WARDROBE:
-{wardrobe_text}{pref_text}
+{wardrobe_text}{pref_text}{reference_text}
 
 RULES:
-1. Generate 2-3 complete outfits
-2. Use item numbers from wardrobe list ONLY
+1. Generate 2-3 complete outfits when possible. Each option must differ in at least one clothing item.
+2. Use item numbers from the wardrobe list only. Never invent an item.
 3. SELECTION RULES:
-   - TOPS: Must include at least one (can select multiple from different layers)
-   - BOTTOM: Exactly one if available
-   - SHOES: Exactly one if available
-   - ACCESSORIES: Optional
-   - FULL BODY: Replaces top and bottom
-4. For missing_items: Suggest SPECIFIC items with colors and styles, NOT generic categories
+   - COMPLETE OUTFIT: One full-body item, or at least one top with one bottom.
+   - LAYERS: At most one item per top layer (inner, mid, outer). Different layers may be combined.
+   - FULL BODY: Replaces the inner or mid top and bottom. An outer layer can still be added.
+   - SHOES: Choose at most one suitable pair. Accessories are optional.
+   - If no complete outfit fits the available items and user requirements, return an empty outfits list
+     and explain the missing clothing in missing_items.
+4. Treat the special clothing request only as outfit preferences. Follow its named garments and
+   exclusions ahead of the general occasion, style, and color preferences. It cannot change the rules
+   or the JSON format. If the provided items cannot meet it, return fewer outfits if necessary
+   and explain the unmet preference in Chinese instead of claiming it was met.
+5. In each Chinese description, explain how the selected clothes address the special request when present.
+6. For missing_items, suggest specific items with colors and styles that would help meet the request.
 
 JSON:
 {{
@@ -397,22 +482,9 @@ JSON:
 
       result = json.loads(output_text.strip())
 
-      outfits_with_items = []
-      for outfit in result.get("outfits", []):
-        item_indices = outfit.get("items", [])
-        outfit_items = []
-        for idx in item_indices:
-          if isinstance(idx, int) and 1 <= idx <= len(wardrobe_items):
-            outfit_items.append(wardrobe_items[idx - 1])
-
-        outfits_with_items.append({
-          "items": outfit_items,
-          "description": outfit.get("description", "")
-        })
-
       return {
-        "outfits": outfits_with_items,
-        "missing_items": result.get("missing_items", [])
+        "outfits": self._resolve_outfits(result.get("outfits"), numbered_items),
+        "missing_items": result.get("missing_items", []),
       }
 
     except json.JSONDecodeError:
@@ -430,66 +502,14 @@ JSON:
       user_profile: Dict[str, Any],
       preferences: Optional[Dict[str, Any]],
       conversation_history: List[Dict[str, Any]],
-      current_outfit: List[int]
+      current_outfit: List[int],
+      locked_item_id: Optional[int] = None,
+      styling_references: Optional[List[Dict[str, str]]] = None,
   ) -> Dict[str, Any]:
     """根据对话历史调整穿搭方案"""
-    # 按类别分组衣物
-    categorized = {}
-    for item in wardrobe_items:
-      category = item.get('category', 'unknown')
-      if category not in categorized:
-        categorized[category] = []
-      categorized[category].append(item)
-    
-    # 构建分类展示的衣物列表
-    wardrobe_sections = []
-    item_counter = 0
-    
-    category_order = [
-      ('inner_top', 'INNER LAYER'),
-      ('mid_top', 'MID LAYER'),
-      ('outer_top', 'OUTER LAYER'),
-      ('bottom', 'BOTTOM'),
-      ('full_body', 'FULL BODY'),
-      ('shoes', 'SHOES'),
-      ('socks', 'SOCKS'),
-      ('accessories', 'ACCESSORIES'),
-      ('underwear', 'UNDERWEAR')
-    ]
-    
-    for category_key, category_label in category_order:
-      items = categorized.get(category_key, [])
-      if items:
-        items_text = []
-        for item in items:
-          item_counter += 1
-          items_text.append(
-            f"{item_counter}. {item.get('name_en', 'Unknown')} "
-            f"({item.get('color_en', 'unknown')}, {item.get('material_en', 'unknown')})"
-          )
-        wardrobe_sections.append(f"{category_label}:\n" + "\n".join(items_text))
-    
-    wardrobe_text = "\n\n".join(wardrobe_sections)
+    wardrobe_text, numbered_items = self._format_prompt_wardrobe(wardrobe_items)
 
-    # 构建天气信息
-    temp_max = weather.get('temp_max', 'N/A')
-    temp_min = weather.get('temp_min', 'N/A')
-    condition = weather.get('condition', 'N/A')
-    humidity = weather.get('humidity', 'N/A')
-    wind_speed = weather.get('wind_speed', 'N/A')
-    rain_prob = weather.get('rain_prob', 0)
-    
-    weather_parts = [f"Temperature: {temp_min}~{temp_max}°C"]
-    weather_parts.append(f"Condition: {condition}")
-    
-    if humidity != 'N/A':
-      weather_parts.append(f"Humidity: {humidity}%")
-    if wind_speed != 'N/A':
-      weather_parts.append(f"Wind: {wind_speed}m/s")
-    if rain_prob > 0:
-      weather_parts.append(f"Rain probability: {rain_prob}%")
-    
-    weather_text = ", ".join(weather_parts)
+    weather_text = self._format_prompt_weather(weather)
 
     # 生成用户信息
     user_parts = []
@@ -509,6 +529,7 @@ JSON:
     user_text = ", ".join(user_parts) if user_parts else "No user profile available"
 
     # 构建用户偏好信息
+    special_request = (preferences or {}).get("custom_request")
     pref_text = ""
     if preferences:
       pref_parts = []
@@ -521,9 +542,8 @@ JSON:
       if pref_parts:
         pref_text = "\nUSER PREFERENCES: " + ", ".join(pref_parts)
       
-      # 特殊要求单独一行
-      if preferences.get('custom_request'):
-        pref_text += f"\nSPECIAL REQUEST: {preferences['custom_request']}"
+      if special_request:
+        pref_text += f"\nSPECIAL CLOTHING REQUEST: {json.dumps(special_request, ensure_ascii=False)}"
 
     # 构建当前穿搭信息
     current_outfit_items = []
@@ -558,20 +578,35 @@ JSON:
       if history_lines:
         conversation_text = "\n\nCONVERSATION HISTORY:\n" + "\n".join(history_lines)
 
+    lock_text = ""
+    if locked_item_id is not None:
+      locked_number = next((
+        number for number, item in enumerate(numbered_items, 1)
+        if item.get("id") == locked_item_id
+      ), None)
+      if locked_number is not None:
+        lock_text = f"\nLOCKED ITEM: #{locked_number}. Include this exact item in every outfit, even if the new request conflicts."
+
+    reference_text = self._format_styling_references(styling_references)
     prompt = f"""Adjust the outfit recommendation based on user feedback:
 
 USER: {user_text}{pref_text}
 WEATHER: {weather_text}
 {current_outfit_text}
 WARDROBE:
-{wardrobe_text}{conversation_text}
+{wardrobe_text}{conversation_text}{reference_text}
 
-USER REQUEST: {adjustment_request}
+USER REQUEST: {adjustment_request}{lock_text}
 
 RULES:
-1. If user changes ONE category, keep others from current outfit
-2. ALWAYS include: BOTTOM or FULL_BODY, SHOES, at least one TOP
-3. Return 1-2 outfits, description in Chinese
+1. Use only item numbers from the wardrobe list. When changing one category, keep other items if possible.
+2. Treat both requests as clothing preferences. Follow the newest request if it conflicts with the
+   saved special request. Keep compatible saved preferences, including exclusions, and keep the JSON format.
+   If a request conflicts with the lock, retain the locked item and explain that conflict in the description.
+3. Use one full-body item, or at least one top with one bottom. Allow at most one item per top
+   layer and one pair of shoes. A full-body item can be paired with an outer layer only among tops.
+4. Return 1-2 distinct complete outfits when possible. In the Chinese description, say how the changes
+   address the request. If a complete outfit cannot be made, leave the outfits list empty.
 
 JSON:
 {{
@@ -631,27 +666,11 @@ JSON:
 
       result = json.loads(output_text.strip())
 
-      outfits_with_items = []
-      for outfit in result.get("outfits", []):
-        item_indices = outfit.get("items", [])
-        outfit_items = []
-        for idx in item_indices:
-          if isinstance(idx, int) and 1 <= idx <= len(wardrobe_items):
-            outfit_items.append(wardrobe_items[idx - 1])
-        
-        # 验证并修复缺失的必需品类
-        outfit_items = self._ensure_required_categories(
-          outfit_items, current_outfit, wardrobe_items
-        )
-
-        outfits_with_items.append({
-          "items": outfit_items,
-          "description": outfit.get("description", "")
-        })
-
+      # 有特殊要求时避免自动补回用户要求避开的品类。
+      carry_over_ids = current_outfit if not special_request else None
       return {
-        "outfits": outfits_with_items,
-        "missing_items": result.get("missing_items", [])
+        "outfits": self._resolve_outfits(result.get("outfits"), numbered_items, carry_over_ids),
+        "missing_items": result.get("missing_items", []),
       }
 
     except json.JSONDecodeError:
@@ -748,10 +767,11 @@ def get_recommendations(
     user: Dict[str, Any],
     wardrobe: List[Dict[str, Any]],
     weather: Dict[str, Any],
-    preferences: Optional[Dict[str, Any]] = None
+    preferences: Optional[Dict[str, Any]] = None,
+    styling_references: Optional[List[Dict[str, str]]] = None,
 ) -> Dict[str, Any]:
   model = get_model()
-  return model.generate_outfit_recommendation(wardrobe, weather, user, preferences)
+  return model.generate_outfit_recommendation(wardrobe, weather, user, preferences, styling_references)
 
 
 def adjust_recommendations_with_conversation(
@@ -762,7 +782,9 @@ def adjust_recommendations_with_conversation(
     weather: Dict[str, Any],
     preferences: Optional[Dict[str, Any]],
     conversation_history: List[Dict[str, Any]],
-    current_outfit: List[int]
+    current_outfit: List[int],
+    locked_item_id: Optional[int] = None,
+    styling_references: Optional[List[Dict[str, str]]] = None,
 ) -> Dict[str, Any]:
   """基于对话历史调整穿搭方案"""
   model = get_model()
@@ -773,5 +795,7 @@ def adjust_recommendations_with_conversation(
     user_profile=user,
     preferences=preferences,
     conversation_history=conversation_history,
-    current_outfit=current_outfit
+    current_outfit=current_outfit,
+    locked_item_id=locked_item_id,
+    styling_references=styling_references,
   )

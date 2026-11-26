@@ -13,6 +13,7 @@ logs/
 *.db
 *.sqlite3
 /backend/.env
+/backend/chroma_data/
 output/
 backend/uploads/
 result_*.png

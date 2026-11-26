@@ -112,11 +112,12 @@ export const getOutfitRecommendations = async (userId, preferences = {}) => {
 };
 
 // --- 多轮对话调整穿搭 ---
-export const adjustOutfit = async (sessionId, adjustmentRequest, userId) => {
+export const adjustOutfit = async (sessionId, adjustmentRequest, userId, lockedItemId = null) => {
   const response = await api.post('/recommend/adjust', {
     session_id: sessionId,
     adjustment_request: adjustmentRequest,
-    user_id: userId
+    user_id: userId,
+    locked_item_id: lockedItemId
   });
   return response.data;
 };
@@ -157,7 +158,7 @@ export const deleteAllSessions = async (userId) => {
   return response.data;
 };
 
-// --- 虚拟试衣核心逻辑 (CatVTON) ---
+// --- 虚拟试衣 ---
 
 /**
  * 将图片 URL 转换为 Blob
@@ -197,7 +198,8 @@ export const virtualTryOn = async (personImgBlob, clothImgBlob, category = 'uppe
 
     const response = await api.post('/vton/try-on', formData, {
       headers: { 'Content-Type': 'multipart/form-data' },
-      responseType: 'blob', // 必须设置为 blob 以接收图片流
+      responseType: 'blob',
+      timeout: 310000,
     });
     return response.data;
   } catch (error) {
@@ -242,7 +244,7 @@ export const batchVirtualTryOn = async (personImgBlob, clothItems, getImageUrl) 
   const response = await api.post('/vton/batch-try-on', formData, {
     headers: { 'Content-Type': 'multipart/form-data' },
     responseType: 'blob',
-    timeout: 300000  // 5分钟超时
+    timeout: 310000
   });
   
   return response.data;

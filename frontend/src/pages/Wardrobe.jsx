@@ -593,7 +593,6 @@ useEffect(() => {
               <img src={tryOnResult} alt="虚拟试衣效果" />
             </div>
             <div className="modal-footer">
-              <p>由 CatVTON 图像生成技术驱动</p>
               <button className="btn-primary" onClick={() => window.open(tryOnResult)}>保存图片</button>
             </div>
           </div>

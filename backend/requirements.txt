@@ -13,6 +13,10 @@ apscheduler>=3.10.0  # 定时任务调度
 chromadb>=0.4.0
 sentence-transformers>=2.2.0
 modelscope>=1.9.0  # 阿里云模型仓库，国内速度快
-transformers>=4.37.0  # CLIP模型依赖
+transformers>=4.57.0,<5  # Qwen3-VL 和 CLIP
 torch>=2.0.0  # PyTorch（CLIP依赖）
 torchvision>=0.15.0  # 图像预处理
+
+# Qwen3-VL 推理
+accelerate>=0.20.0
+qwen-vl-utils

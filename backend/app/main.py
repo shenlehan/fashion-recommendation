@@ -91,7 +91,8 @@ upload_dir.mkdir(exist_ok=True)
 @app.get("/uploads/{filename}")
 def get_upload(filename: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
   image_path = (upload_dir / filename).resolve()
-  media_type, _ = guess_type(filename)
+  # Some systems do not register WebP in the OS MIME table.
+  media_type = "image/webp" if filename.lower().endswith(".webp") else guess_type(filename)[0]
   if (
     image_path.parent != upload_dir
     or not media_type

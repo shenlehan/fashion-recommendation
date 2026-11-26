@@ -56,6 +56,18 @@ const COLOR_MAP = {
   'Cool': '冷色调'
 };
 
+const SCENE_PRESETS = [
+  { name: '上课', occasion: 'Daily', style: 'Preppy', color_preference: 'Neutral' },
+  { name: '日常通勤', occasion: 'Work', style: 'Minimalist', color_preference: 'Neutral' },
+  { name: '面试', occasion: 'Business', style: 'Classic', color_preference: 'Neutral' },
+  { name: '正式活动', occasion: 'Formal', style: 'Elegant', color_preference: 'Neutral' },
+  { name: '朋友聚会', occasion: 'Party', style: 'Trendy', color_preference: '' },
+  { name: '约会', occasion: 'Date', style: 'Elegant', color_preference: 'Warm' },
+  { name: '周末出游', occasion: 'Travel', style: 'Casual', color_preference: '' },
+  { name: '户外徒步', occasion: 'Outdoor', style: 'Athletic', color_preference: '' },
+  { name: '居家休闲', occasion: 'Home', style: 'Casual', color_preference: '' },
+];
+
 const WEATHER_MAP = {
   // 晴朗天气
   'Sunny': '晴',
@@ -301,7 +313,7 @@ function Recommendations({ user, isUploading }) {
       // 1. 将推荐的衣服 URL 转为二进制 Blob (跨域请求)
       const clothBlob = await fetchImageAsBlob(getImageUrl(item.image_path));
       
-      // 2. 调用后端代理接口转发给 CatVTON (8001端口)
+      // 2. 调用后端试穿接口
       const resultBlob = await virtualTryOn(personBlob, clothBlob, 'upper_body');
       
       // 3. 将返回的图片二进制流转为可预览的 URL
@@ -394,7 +406,10 @@ function Recommendations({ user, isUploading }) {
 
   const handleRegenerateWithPreferences = () => {
     const filteredPrefs = Object.fromEntries(
-      Object.entries(preferences).filter(([_, value]) => value !== '')
+      Object.entries({
+        ...preferences,
+        custom_request: preferences.custom_request?.trim() ?? '',
+      }).filter(([, value]) => value !== '')
     );
     setSavedPreferences(filteredPrefs);
     setShowPreferences(false);
@@ -507,7 +522,6 @@ function Recommendations({ user, isUploading }) {
               <img src={tryOnResult} alt="虚拟试衣效果" />
             </div>
             <div className="modal-footer">
-              <p>由 CatVTON 图像生成技术驱动</p>
               <button className="btn-primary" onClick={() => window.open(tryOnResult)}>保存图片</button>
             </div>
           </div>
@@ -518,8 +532,23 @@ function Recommendations({ user, isUploading }) {
       {showPreferences && (
         <div className="preferences-panel">
           <h2>自定义要求</h2>
-          <p className="preferences-subtitle">告诉我你的穿搭要求，生成更精准的推荐</p>
           <div className="preferences-form">
+            <fieldset className="scene-presets">
+              <legend>场景预设</legend>
+              <div className="scene-preset-options">
+                {SCENE_PRESETS.map(({ name, ...preset }) => (
+                  <button
+                    key={name}
+                    type="button"
+                    className="scene-preset"
+                    aria-pressed={Object.entries(preset).every(([key, value]) => preferences[key] === value)}
+                    onClick={() => setPreferences((previous) => ({ ...previous, ...preset }))}
+                  >
+                    {name}
+                  </button>
+                ))}
+              </div>
+            </fieldset>
             <div className="form-group">
               <label htmlFor="occasion">场合</label>
               <select
@@ -579,9 +608,10 @@ function Recommendations({ user, isUploading }) {
               <input
                 type="text"
                 id="custom_request"
-                value={preferences.custom_request}
+                value={preferences.custom_request ?? ''}
                 onChange={(e) => setPreferences({ ...preferences, custom_request: e.target.value })}
-                placeholder="例如：我要去参加前女友的婚礼..."
+                maxLength={200}
+                placeholder="例如：以蓝色夹克为主，避免高跟鞋"
               />
             </div>
             <button
@@ -648,7 +678,7 @@ function Recommendations({ user, isUploading }) {
       ) : recommendations ? (
         <div className="recommendations-content">
           <div className="weather-info">
-            <h2>生成本次推荐时{user.city || '你所在城市'}的天气</h2>
+            <h2>生成本次推荐时{user.city || '北京（默认）'}的天气</h2>
             {typeof recommendations.weather?.is_fallback !== 'boolean' ? (
               <p>重新生成推荐后可查看天气详情。</p>
             ) : recommendations.weather.is_fallback ? (
@@ -668,12 +698,39 @@ function Recommendations({ user, isUploading }) {
                 )}
               </div>
             )}
+            {recommendations.weather?.source === 'open-meteo' && (
+              <p className="weather-source">
+                天气数据来自 <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a>
+              </p>
+            )}
           </div>
+
+          {recommendations.styling_references?.length > 0 && (
+            <details className="styling-references">
+              <summary>搭配参考 · {recommendations.styling_references.length} 条</summary>
+              <ol>
+                {recommendations.styling_references.map((reference) => (
+                  <li key={reference.id}>
+                    <strong>{[reference.season, reference.occasion].filter(Boolean).join(' · ') || '穿搭案例'}</strong>
+                    <p>{reference.description}</p>
+                  </li>
+                ))}
+              </ol>
+              <div className="styling-references-source">
+                来源 <a href={recommendations.styling_references[0].source_url} target="_blank" rel="noreferrer">FashionStylist</a>
+                {' · '}
+                <a href={recommendations.styling_references[0].license_url} target="_blank" rel="noreferrer">CC BY-NC 4.0</a>
+              </div>
+            </details>
+          )}
 
           {/* 推荐搭配方案 - 选择后隐藏 */}
           {selectedOutfitIndex === null && (
             <div className="outfits-section">
               <h2>推荐搭配</h2>
+              {recommendations.preferences?.custom_request && (
+                <p>本次提交的特殊要求：{recommendations.preferences.custom_request}</p>
+              )}
               {sessionId && (
                 <p className="select-outfit-hint">点击「选择这组」选择一组方案，可继续微调搭配</p>
               )}
@@ -723,7 +780,7 @@ function Recommendations({ user, isUploading }) {
                   ))}
                 </div>
               ) : (
-                <p className="no-outfits">暂无推荐搭配</p>
+                <p className="no-outfits">{recommendations.outfit_notice || '暂无推荐搭配'}</p>
               )}
             </div>
           )}

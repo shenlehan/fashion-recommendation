@@ -35,11 +35,18 @@ fi
 
 # --- 2. 启动服务 [1/3]: VTON AI Server (Port 8001) ---
 echo ""
-echo "[1/3] 正在启动 VTON AI 服务器 (CatVTON)..."
+VTON_MODEL="${VTON_MODEL:-catvton}"
+export VTON_MODEL
+case "$VTON_MODEL" in
+  catvton) VTON_DEFAULT_ENV=catvton ;;
+  qwen-image-2.1) VTON_DEFAULT_ENV=g2l-lora ;;
+  *) echo "未知试穿模型: $VTON_MODEL"; exit 1 ;;
+esac
+echo "[1/3] 正在启动 VTON AI 服务器 ($VTON_MODEL)..."
 echo "-----------------------------------------------"
 cd "$PROJECT_DIR/ml"
 
-conda activate catvton
+conda activate "${VTON_CONDA_ENV:-$VTON_DEFAULT_ENV}" || exit 1
 # 使用 nohup 后台运行，并重定向日志
 nohup python vton_server.py > "$VTON_LOG" 2>&1 &
 VTON_PID=$!
@@ -86,9 +93,8 @@ echo "最终健康检查（等待 10 秒）..."
 echo "-----------------------------------------------"
 sleep 10
 
-# 检查 8001 (VTON) - 检查进程是否存在
-if pgrep -f "vton_server.py" > /dev/null 2>&1; then
-  echo "✓ [8001] VTON 服务器: 就绪"
+if curl -fsS --max-time 2 http://127.0.0.1:8001/health > /dev/null 2>&1; then
+  echo "✓ [8001] VTON 服务器: $VTON_MODEL 已就绪"
 else
   echo "⚠ [8001] VTON 服务器: 启动中/错误 (检查 logs/vton.log)"
 fi
@@ -109,7 +115,7 @@ fi
 
 echo ""
 echo "================================================"
-echo "  启动完成！系统全部功能已就绪。"
+echo "  启动检查结束，服务状态见上方。"
 echo "================================================"
 echo "内网访问: http://$(hostname -I | awk '{print $1}'):6006"
 echo "公网地址: 请查看 AutoDL 控制台 '自定义服务' 获取 HTTPS 访问地址"

@@ -24,8 +24,7 @@ async def try_on_proxy(
     """
     logger.info(f"收到虚拟试衣请求: category={category}, person={person_img.filename}, cloth={cloth_img.filename}")
     
-    # 设置超时时间为 120秒，因为生成图片可能需要几秒钟
-    async with httpx.AsyncClient(timeout=120.0) as client:
+    async with httpx.AsyncClient(timeout=300.0) as client:
         try:
             # 1. 读取文件内容
             person_bytes = await person_img.read()

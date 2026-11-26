@@ -43,8 +43,6 @@ class EmbeddingService:
         os.environ['SENTENCE_TRANSFORMERS_HOME'] = str(Path.home() / ".cache" / "huggingface")
         
         # 加载文本Embedding模型（支持中英文）
-        text_model_name = "sentence-transformers/paraphrase-multilingual-mpnet-base-v2"
-        
         try:
             # 先尝试从本地缓存目录直接加载（完全离线）
             cache_dir = Path.home() / ".cache" / "huggingface" / "hub"
@@ -85,34 +83,34 @@ class EmbeddingService:
             else:
                 raise FileNotFoundError(f"未找到缓存目录: {text_cache_path}")
             
-            # 加载CLIP图像模型
-            clip_model_name = "openai/clip-vit-base-patch32"
+        except Exception as e:
+            print(f"文本向量模型加载失败: {e}")
+            self.text_encoder = None
+
+        # CLIP 缺失时仍可使用文本检索。保留现有衣橱向量的图像部分宽度。
+        self.clip_model = None
+        self.clip_processor = None
+        self.image_dim = 768
+        self.model_available = self.text_encoder is not None
+        try:
             clip_cache_path = cache_dir / "models--openai--clip-vit-base-patch32" / "snapshots"
             if clip_cache_path.exists():
-                snapshot_dirs = [d for d in clip_cache_path.iterdir() if d.is_dir()]
+                snapshot_dirs = [d for d in clip_cache_path.iterdir() if (d / "model.safetensors").is_file()]
                 if snapshot_dirs:
                     latest_clip = max(snapshot_dirs, key=lambda p: p.stat().st_mtime)
                     self.clip_model = CLIPModel.from_pretrained(str(latest_clip), local_files_only=True, use_safetensors=True)
                     self.clip_processor = CLIPProcessor.from_pretrained(str(latest_clip), local_files_only=True)
                 else:
-                    raise FileNotFoundError("CLIP缓存目录存在但无snapshot")
+                    raise FileNotFoundError("CLIP缓存目录没有 safetensors 权重")
             else:
                 raise FileNotFoundError(f"未找到CLIP缓存: {clip_cache_path}")
             
             self.clip_model.eval()
             self.image_dim = self.clip_model.config.vision_config.hidden_size
-            self.total_dim = self.text_dim + self.image_dim
-            
-            self.model_available = True
-                
         except Exception as e:
-            print(f"Embedding模型加载失败: {e}")
-            print(f"向量检索功能将被禁用，推荐将使用全量查询")
-            self.text_encoder = None
+            print(f"CLIP 模型加载失败: {e}")
             self.clip_model = None
             self.clip_processor = None
-            self.model_available = False
-            # 不抛异常，允许系统降级运行
         
         # 初始化ChromaDB客户端（仅当模型可用时）
         if self.model_available:
@@ -181,15 +179,7 @@ class EmbeddingService:
             
             # 生成图像向量（使用CLIP的vision encoder）
             with torch.no_grad():
-                outputs = self.clip_model.get_image_features(**inputs)
-            
-            # 提取tensor数据
-            if hasattr(outputs, 'last_hidden_state'):
-                image_features = outputs.last_hidden_state[:, 0, :]
-            elif hasattr(outputs, 'pooler_output'):
-                image_features = outputs.pooler_output
-            else:
-                image_features = outputs
+                image_features = self.clip_model.vision_model(**inputs).last_hidden_state[:, 0, :]
             
             # 归一化向量
             norm = torch.norm(image_features, p=2, dim=-1, keepdim=True)
@@ -252,7 +242,7 @@ class EmbeddingService:
             }
             
             # 添加到ChromaDB
-            self.wardrobe_collection.add(
+            self.wardrobe_collection.upsert(
                 ids=[str(item_id)],
                 embeddings=[embedding],
                 metadatas=[metadata],
