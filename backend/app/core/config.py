@@ -14,14 +14,8 @@ class Settings(BaseSettings):
     "http://0.0.0.0:6006",
     "http://172.17.0.4:3000",
     "http://172.17.0.4:6006",
-    "https://*.gpuhub.com:8443",
-    "https://*.seetacloud.com:8443",
-    "https://*.autodl.com:8443",
-    "http://*.gpuhub.com:6006",
-    "http://*.seetacloud.com:6006",
-    "http://*.autodl.com:6006",
-    "*",
   ]
+  AUTH_COOKIE_SECURE: bool = False
   DATABASE_URL: str = "sqlite:///./fashion_recommendation.db"
   
   # 天气API配置

@@ -287,14 +287,7 @@ function Recommendations({ user, isUploading }) {
     let personBlob = personImage;
     if (!personImage && personPreview) {
       try {
-        const response = await fetch(personPreview, {
-          mode: 'cors',
-          cache: 'no-cache'
-        });
-        if (!response.ok) {
-          throw new Error(`照片加载失败: ${response.status}`);
-        }
-        personBlob = await response.blob();
+        personBlob = await fetchImageAsBlob(personPreview);
       } catch (err) {
         alert('加载个人照片失败，请重新上传');
         return;
@@ -334,9 +327,7 @@ function Recommendations({ user, isUploading }) {
     let personBlob = personImage;
     if (!personImage && personPreview) {
       try {
-        const response = await fetch(personPreview, { mode: 'cors', cache: 'no-cache' });
-        if (!response.ok) throw new Error(`照片加载失败: ${response.status}`);
-        personBlob = await response.blob();
+        personBlob = await fetchImageAsBlob(personPreview);
       } catch (err) {
         alert('加载个人照片失败，请重新上传');
         return;
@@ -656,22 +647,27 @@ function Recommendations({ user, isUploading }) {
         </div>
       ) : recommendations ? (
         <div className="recommendations-content">
-          {/* 原有天气模块 */}
           <div className="weather-info">
             <h2>生成本次推荐时{user.city || '你所在城市'}的天气</h2>
-            <div className="weather-details">
-              <p>温度：{recommendations.weather?.temp_min || '未知'}~{recommendations.weather?.temp_max || '未知'}°C</p>
-              <p>天气：{translateWeather(recommendations.weather?.condition) || '未知'}</p>
-              {recommendations.weather?.humidity && (
-                <p>湿度：{recommendations.weather.humidity}%</p>
-              )}
-              {recommendations.weather?.wind_speed !== undefined && (
-                <p>风速：{recommendations.weather.wind_speed} m/s</p>
-              )}
-              {recommendations.weather?.rain_prob !== undefined && recommendations.weather.rain_prob > 0 && (
-                <p>降水概率：{recommendations.weather.rain_prob}%</p>
-              )}
-            </div>
+            {typeof recommendations.weather?.is_fallback !== 'boolean' ? (
+              <p>重新生成推荐后可查看天气详情。</p>
+            ) : recommendations.weather.is_fallback ? (
+              <p>天气暂不可用，本次按默认条件推荐。</p>
+            ) : (
+              <div className="weather-details">
+                <p>温度：{recommendations.weather?.temp_min ?? '未知'}~{recommendations.weather?.temp_max ?? '未知'}°C</p>
+                <p>天气：{translateWeather(recommendations.weather?.condition) || '未知'}</p>
+                {recommendations.weather?.humidity != null && (
+                  <p>湿度：{recommendations.weather.humidity}%</p>
+                )}
+                {recommendations.weather?.wind_speed != null && (
+                  <p>风速：{recommendations.weather.wind_speed} m/s</p>
+                )}
+                {recommendations.weather?.rain_prob > 0 && (
+                  <p>降水概率：{recommendations.weather.rain_prob}%</p>
+                )}
+              </div>
+            )}
           </div>
 
           {/* 推荐搭配方案 - 选择后隐藏 */}

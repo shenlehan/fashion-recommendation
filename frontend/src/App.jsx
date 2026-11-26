@@ -6,10 +6,12 @@ import Wardrobe from './pages/Wardrobe';
 import Recommendations from './pages/Recommendations';
 import Conversation from './pages/Conversation';
 import Profile from './pages/Profile';
+import { getUserProfile, logoutUser } from './services/api';
 import './App.css'
 
 function App() {
   const [user, setUser] = useState(null);
+  const [authReady, setAuthReady] = useState(false);
   const [globalUpload, setGlobalUpload] = useState({
     uploading: false,
     progress: { current: 0, total: 0 },
@@ -21,28 +23,37 @@ function App() {
   const isAbortedRef = useRef(false);
 
   useEffect(() => {
-    // Check if user is stored in localStorage
-    const storedUser = localStorage.getItem('user');
-    if (storedUser) {
-      setUser(JSON.parse(storedUser));
-    }
+    let active = true;
+    const clearSession = () => setUser(null);
+    localStorage.removeItem('user');
+    window.addEventListener('session-expired', clearSession);
+    getUserProfile()
+      .then((profile) => { if (active) setUser(profile); })
+      .catch(() => { if (active) setUser(null); })
+      .finally(() => { if (active) setAuthReady(true); });
+    return () => {
+      active = false;
+      window.removeEventListener('session-expired', clearSession);
+    };
   }, []);
 
-  const handleLogin = (userData) => {
-    setUser(userData);
-    localStorage.setItem('user', JSON.stringify(userData));
-  };
+  const handleLogin = (userData) => setUser(userData);
 
   const handleUpdateUser = (updatedUserData) => {
-    const mergedUser = { ...user, ...updatedUserData };
-    setUser(mergedUser);
-    localStorage.setItem('user', JSON.stringify(mergedUser));
+    setUser((currentUser) => currentUser ? { ...currentUser, ...updatedUserData } : null);
   };
 
-  const handleLogout = () => {
-    setUser(null);
-    localStorage.removeItem('user');
+  const handleLogout = async () => {
+    try {
+      await logoutUser();
+      abortControllerRef.current?.abort();
+      setUser(null);
+    } catch {
+      window.alert('退出失败，请检查网络后重试。');
+    }
   };
+
+  if (!authReady) return <div className="app">正在加载…</div>;
 
   return (
     <Router>

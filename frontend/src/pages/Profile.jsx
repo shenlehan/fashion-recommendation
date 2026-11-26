@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { getUserProfile, updateUserProfile } from '../services/api';
+import { getUserProfile, updateUserProfile, API_ORIGIN } from '../services/api';
 import './Profile.css';
 
 // 全国省市数据（二级联动）
@@ -97,7 +97,7 @@ function Profile({ user, onUpdateUser }) {
       
       // 设置照片预览
       if (data.profile_photo) {
-        const photoUrl = `/uploads/${data.profile_photo}`;
+        const photoUrl = `${API_ORIGIN}/uploads/${data.profile_photo}`;
         setPhotoPreview(photoUrl);
       } else {
         setPhotoPreview(null);
@@ -166,7 +166,7 @@ function Profile({ user, onUpdateUser }) {
     setSuccess(false);
     // 重置照片预览
     if (profile.profile_photo) {
-      setPhotoPreview(`/uploads/${profile.profile_photo}`);
+      setPhotoPreview(`${API_ORIGIN}/uploads/${profile.profile_photo}`);
     } else {
       setPhotoPreview(null);
     }

@@ -1,7 +1,7 @@
 import axios from 'axios';
 
 // 确保与后端 main.py 的前缀一致
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:6008/api/v1';
+export const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '/api/v1').replace(/\/$/, '');
 
 // --- 类别优先级（用于排序）---
 const CATEGORY_PRIORITY = {
@@ -11,6 +11,7 @@ const UNSUPPORTED_CATEGORIES = ['shoes', 'socks', 'accessories', 'underwear', 'u
 
 const api = axios.create({
   baseURL: API_BASE_URL,
+  withCredentials: true,
   headers: { 'Content-Type': 'application/json' },
   timeout: 30000,
 });
@@ -19,6 +20,9 @@ const api = axios.create({
 api.interceptors.response.use(
   (response) => response,
   (error) => {
+    if (error.response?.status === 401 && error.config?.url !== '/users/login') {
+      window.dispatchEvent(new Event('session-expired'));
+    }
     if (error.code === 'ECONNABORTED') {
       console.error('请求超时:', error.message);
       error.message = '请求超时，请检查网络连接';
@@ -47,8 +51,12 @@ export const loginUser = async (username, password) => {
   return response.data;
 };
 
+export const logoutUser = async () => {
+  await api.post('/users/logout');
+};
+
 export const getUserProfile = async (userId) => {
-  const response = await api.get(`/users/profile?user_id=${userId}`);
+  const response = await api.get('/users/profile', { params: { user_id: userId } });
   return response.data;
 };
 
@@ -157,17 +165,11 @@ export const deleteAllSessions = async (userId) => {
  */
 export const fetchImageAsBlob = async (url) => {
   try {
-    // 如果是相对路径，补全为完整 URL
-    if (!url.startsWith('http')) {
-        url = `${API_BASE_URL.replace('/api/v1', '')}/${url.replace(/^\//, '')}`;
-    }
-
-    // 添加时间戳防止缓存，设置 mode: 'cors'
-    const corsUrl = `${url}?t=${new Date().getTime()}`;
-    
-    const response = await fetch(corsUrl, {
-      mode: 'cors', // 强制开启 CORS 校验
-      cache: 'no-cache', // 避免读取无 CORS 头的缓存图片
+    const backend = new URL(`${API_ORIGIN}/`, window.location.origin);
+    const imageUrl = new URL(url, backend);
+    const response = await fetch(imageUrl, {
+      credentials: imageUrl.origin === backend.origin ? 'include' : 'same-origin',
+      cache: 'no-store',
     });
 
     if (!response.ok) {

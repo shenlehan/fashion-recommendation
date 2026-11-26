@@ -48,7 +48,12 @@ try {
         ".git",
         "*.log",
         "uploads",
-        "fashion.db",
+        ".env",
+        "*.db",
+        "*.db-journal",
+        "*.db-wal",
+        "*.db-shm",
+        "*.sqlite3",
         "logs"
     )
     
@@ -63,7 +68,7 @@ try {
     
     # 删除排除项
     foreach ($item in $excludeItems) {
-        Get-ChildItem -Path $tempDir -Recurse -Filter $item -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+        Get-ChildItem -Path $tempDir -Recurse -Force -Filter $item -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
     }
     
     # 压缩

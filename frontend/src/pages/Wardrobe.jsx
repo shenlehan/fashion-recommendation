@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import { flushSync } from "react-dom";
-import { getUserWardrobe, uploadClothingItem, uploadClothingBatch, deleteClothingItem, deleteClothingBatch, getUploadStatus, virtualTryOn, fetchImageAsBlob, getUserProfile, API_ORIGIN } from "../services/api";
+import { getUserWardrobe, uploadClothingItem, uploadClothingBatch, deleteClothingItem, deleteClothingBatch, getUploadStatus, virtualTryOn, fetchImageAsBlob, getUserProfile, API_BASE_URL, API_ORIGIN } from "../services/api";
 import "./Wardrobe.css";
 
 // ===== 中英文映射字典 =====
@@ -248,12 +248,12 @@ useEffect(() => {
         });
         
         // 使用EventSource监听SSE
-        const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:6008/api/v1';
         const url = `${API_BASE_URL}/clothes/upload-batch-stream?user_id=${user.id}`;
         
         // 使用fetch手动处理SSE，并传入signal
         const response = await fetch(url, {
           method: 'POST',
+          credentials: 'include',
           body: formData,
           signal: abortControllerRef.current.signal
         });
@@ -508,14 +508,7 @@ useEffect(() => {
     let personBlob = personImage;
     if (!personImage && personPreview) {
       try {
-        const response = await fetch(personPreview, {
-          mode: 'cors',
-          cache: 'no-cache'
-        });
-        if (!response.ok) {
-          throw new Error(`照片加载失败: ${response.status}`);
-        }
-        personBlob = await response.blob();
+        personBlob = await fetchImageAsBlob(personPreview);
       } catch (err) {
         setError('加载个人照片失败，请重新上传');
         return;

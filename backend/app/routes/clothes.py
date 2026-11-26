@@ -2,7 +2,9 @@ from fastapi import APIRouter, Depends, UploadFile, File, HTTPException, Body
 from fastapi.responses import StreamingResponse
 from typing import List
 from sqlalchemy.orm import Session
+from app.core.auth import get_current_user
 from app.core.database import get_db
+from app.models.user import User
 from app.services.image_service import analyze_clothing_image
 from app.services.embedding_service import get_embedding_service
 from app.models.wardrobe import WardrobeItem
@@ -13,10 +15,11 @@ router = APIRouter()
 
 @router.post("/upload")
 def upload_clothing(
-    user_id: int,
     file: UploadFile = File(...),
+    user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
+  user_id = user.id
   import os
   import uuid
   from pathlib import Path
@@ -85,10 +88,11 @@ def upload_clothing(
 
 @router.post("/upload-batch-stream")
 async def upload_clothing_batch_stream(
-    user_id: int,
     files: List[UploadFile] = File(...),
+    user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
+  user_id = user.id
   import uuid
   from app.services.upload_manager import get_upload_manager
   
@@ -242,7 +246,7 @@ async def upload_clothing_batch_stream(
       # 客户端断开，立即回滚已上传的衣物
       for item_id in uploaded_ids:
         try:
-          item = db.query(WardrobeItem).filter(WardrobeItem.id == item_id).first()
+          item = db.query(WardrobeItem).filter(WardrobeItem.id == item_id, WardrobeItem.user_id == user_id).first()
           if item:
             if item.image_path and os.path.exists(item.image_path):
               os.remove(item.image_path)
@@ -265,10 +269,11 @@ async def upload_clothing_batch_stream(
 
 @router.post("/upload-batch")
 def upload_clothing_batch(
-    user_id: int,
     files: List[UploadFile] = File(...),
+    user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
+  user_id = user.id
   import os
   import uuid
   from pathlib import Path
@@ -364,14 +369,18 @@ def upload_clothing_batch(
 
 
 @router.get("/wardrobe/{user_id}")
-def get_wardrobe(user_id: int, db: Session = Depends(get_db)):
-  items = db.query(WardrobeItem).filter(WardrobeItem.user_id == user_id).all()
+def get_wardrobe(user_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+  if user_id != user.id:
+    raise HTTPException(status_code=403, detail="无权访问此衣橱")
+  items = db.query(WardrobeItem).filter(WardrobeItem.user_id == user.id).all()
   return items
 
 
 @router.get("/upload-status/{user_id}")
-def get_upload_status(user_id: int):
+def get_upload_status(user_id: int, user: User = Depends(get_current_user)):
   """获取用户当前的上传任务状态"""
+  if user_id != user.id:
+    raise HTTPException(status_code=403, detail="无权访问此上传任务")
   from app.services.upload_manager import get_upload_manager
   
   upload_manager = get_upload_manager()
@@ -390,8 +399,8 @@ def get_upload_status(user_id: int):
 
 
 @router.delete("/{item_id}")
-def delete_clothing_item(item_id: int, db: Session = Depends(get_db)):
-  item = db.query(WardrobeItem).filter(WardrobeItem.id == item_id).first()
+def delete_clothing_item(item_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+  item = db.query(WardrobeItem).filter(WardrobeItem.id == item_id, WardrobeItem.user_id == user.id).first()
   if not item:
     raise HTTPException(status_code=404, detail="未找到该衣物")
   
@@ -425,7 +434,11 @@ def delete_clothing_item(item_id: int, db: Session = Depends(get_db)):
 
 
 @router.post("/delete-batch")
-def delete_clothing_batch(item_ids: List[int] = Body(...), db: Session = Depends(get_db)):
+def delete_clothing_batch(
+  item_ids: List[int] = Body(...),
+  user: User = Depends(get_current_user),
+  db: Session = Depends(get_db),
+):
   import os
   results = {
     "success": [],
@@ -435,7 +448,7 @@ def delete_clothing_batch(item_ids: List[int] = Body(...), db: Session = Depends
   
   for idx, item_id in enumerate(item_ids, 1):
     try:
-      item = db.query(WardrobeItem).filter(WardrobeItem.id == item_id).first()
+      item = db.query(WardrobeItem).filter(WardrobeItem.id == item_id, WardrobeItem.user_id == user.id).first()
       if not item:
         raise Exception(f"未找到 item_id={item_id} 的衣物")
       

@@ -1,6 +1,6 @@
 import sys
+from mimetypes import guess_type
 from pathlib import Path
-import os
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
 
@@ -9,14 +9,15 @@ backend_dir = Path(__file__).resolve().parent.parent
 project_root = backend_dir.parent
 sys.path.insert(0, str(project_root))
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse, JSONResponse
+from sqlalchemy.orm import Session
+from app.core.auth import get_current_user
 from app.core.config import settings
-from app.core.database import init_db, SessionLocal
+from app.core.database import get_db, init_db, SessionLocal
 from app.models.user import User
 from app.models.wardrobe import WardrobeItem
-from app.models.conversation import ConversationSession
 from app.services.conversation_manager import ConversationManager
 
 # --- 2. 数据库初始化 ---
@@ -62,6 +63,20 @@ app.add_middleware(
   allow_headers=["*"],
 )
 
+@app.middleware("http")
+async def check_request_origin(request: Request, call_next):
+  # Cookie 请求的状态修改应来自同源页面或明确允许的开发地址。
+  if request.method not in {"GET", "HEAD", "OPTIONS"}:
+    origin = request.headers.get("origin")
+    fetch_site = request.headers.get("sec-fetch-site")
+    trusted_origin = origin == str(request.base_url).rstrip("/") or origin in settings.BACKEND_CORS_ORIGINS
+    foreign_origin = origin is not None and not trusted_origin
+    foreign_site_without_origin = origin is None and fetch_site in {"same-site", "cross-site"}
+    if fetch_site != "same-origin" and (foreign_origin or foreign_site_without_origin):
+      return JSONResponse({"detail": "禁止跨站请求"}, status_code=403)
+  return await call_next(request)
+
+
 from app.routes import users, clothes, recommendation, vton
 
 # 注册路由
@@ -69,10 +84,36 @@ app.include_router(users.router, prefix="/api/v1/users", tags=["users"])
 app.include_router(clothes.router, prefix="/api/v1/clothes", tags=["clothes"])
 app.include_router(recommendation.router, prefix="/api/v1/recommend", tags=["recommendation"])
 app.include_router(vton.router, prefix="/api/v1/vton", tags=["Virtual Try-On"])
-# --- 6. 静态文件挂载 ---
-upload_dir = "uploads"
-os.makedirs(upload_dir, exist_ok=True)
-app.mount("/uploads", StaticFiles(directory=upload_dir), name="uploads")
+upload_dir = Path("uploads").resolve()
+upload_dir.mkdir(exist_ok=True)
+
+
+@app.get("/uploads/{filename}")
+def get_upload(filename: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+  image_path = (upload_dir / filename).resolve()
+  media_type, _ = guess_type(filename)
+  if (
+    image_path.parent != upload_dir
+    or not media_type
+    or not media_type.startswith("image/")
+    or media_type == "image/svg+xml"
+    or not image_path.is_file()
+  ):
+    raise HTTPException(status_code=404, detail="图片不存在")
+
+  if user.profile_photo != filename:
+    wardrobe_paths = (f"uploads/{filename}", f"uploads\\{filename}")
+    item = db.query(WardrobeItem.id).filter(
+      WardrobeItem.user_id == user.id,
+      WardrobeItem.image_path.in_(wardrobe_paths),
+    ).first()
+    if not item:
+      raise HTTPException(status_code=404, detail="图片不存在")
+
+  return FileResponse(image_path, media_type=media_type, headers={
+    "Cache-Control": "private, no-store",
+    "X-Content-Type-Options": "nosniff",
+  })
 
 
 @app.get("/")

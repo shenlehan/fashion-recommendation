@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, DateTime
+from sqlalchemy import Column, Integer, String, DateTime, ForeignKey
 from sqlalchemy.sql import func
 from app.core.database import Base
 
@@ -17,3 +17,12 @@ class User(Base):
   city = Column(String, nullable=True)  # e.g., "Beijing"
   profile_photo = Column(String, nullable=True)  # 个人正面照路径
   created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class LoginSession(Base):
+  __tablename__ = "login_sessions"
+
+  token_hash = Column(String(64), primary_key=True)
+  user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+  password_fingerprint = Column(String(64), nullable=False)
+  expires_at = Column(Integer, nullable=False, index=True)

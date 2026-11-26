@@ -12,6 +12,7 @@ logs/
 *.log
 *.db
 *.sqlite3
+/backend/.env
 output/
 backend/uploads/
 result_*.png

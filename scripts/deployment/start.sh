@@ -45,7 +45,7 @@ nohup python vton_server.py > "$VTON_LOG" 2>&1 &
 VTON_PID=$!
 
 echo "✓ VTON 服务器已启动 (PID: $VTON_PID)"
-echo "  端口: http://0.0.0.0:8001"
+echo "  端口: http://127.0.0.1:8001"
 echo "  日志: tail -f $VTON_LOG"
 echo "  注意：加载 Diffusion 模型可能需要 1-2 分钟..."
 

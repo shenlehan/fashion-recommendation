@@ -227,14 +227,7 @@ function Conversation({ user, isUploading }) {
     let personBlob = personImage;
     if (!personImage && personPreview) {
       try {
-        const response = await fetch(personPreview, {
-          mode: 'cors',
-          cache: 'no-cache'
-        });
-        if (!response.ok) {
-          throw new Error(`照片加载失败: ${response.status}`);
-        }
-        personBlob = await response.blob();
+        personBlob = await fetchImageAsBlob(personPreview);
       } catch (err) {
         console.error('加载个人照片错误:', err);
         alert('加载个人照片失败,请重新上传');
@@ -271,9 +264,7 @@ function Conversation({ user, isUploading }) {
     let personBlob = personImage;
     if (!personImage && personPreview) {
       try {
-        const response = await fetch(personPreview, { mode: 'cors', cache: 'no-cache' });
-        if (!response.ok) throw new Error(`照片加载失败: ${response.status}`);
-        personBlob = await response.blob();
+        personBlob = await fetchImageAsBlob(personPreview);
       } catch (err) {
         alert('加载个人照片失败,请重新上传');
         return;

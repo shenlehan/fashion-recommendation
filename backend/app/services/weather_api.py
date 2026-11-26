@@ -460,7 +460,7 @@ def get_weather_by_city(city: str) -> Dict[str, Any]:
     try:
       cached_data = redis_client.get(cache_key)
       if cached_data:
-        return json.loads(cached_data)
+        return {**json.loads(cached_data), "is_fallback": False}
     except Exception:
       pass
   else:
@@ -469,7 +469,7 @@ def get_weather_by_city(city: str) -> Dict[str, Any]:
     if city in _memory_cache:
       cached_data = _memory_cache[city]
       if current_time < cached_data['expires_at']:
-        return cached_data['data']
+        return {**cached_data['data'], "is_fallback": False}
   
   # 转换中文城市名为OpenWeather格式
   query_city = CITY_NAME_MAP.get(city, city)
@@ -489,10 +489,11 @@ def get_weather_by_city(city: str) -> Dict[str, Any]:
         'data': weather,
         'expires_at': time.time() + CACHE_DURATION
       }
-    return weather
+    return {**weather, "is_fallback": False}
   
-  # 返回mock数据
+  # 推荐仍可使用默认条件，页面明确提示天气预报不可用。
   return {
+    "is_fallback": True,
     "temp_max": 25,
     "temp_min": 15,
     "condition": "Sunny",
@@ -516,7 +517,7 @@ def _get_openweather(city: str) -> Optional[Dict[str, Any]]:
   
   try:
     # 使用5天预报API（免费，每3小时一个数据点）
-    url = f"http://api.openweathermap.org/data/2.5/forecast"
+    url = "https://api.openweathermap.org/data/2.5/forecast"
     params = {
       "q": city,
       "appid": api_key,

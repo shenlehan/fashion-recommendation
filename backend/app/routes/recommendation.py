@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, Body
 from sqlalchemy.orm import Session
 from typing import Optional
+from app.core.auth import get_current_user
 from app.core.database import get_db
 from app.services.weather_api import get_weather_by_city
 from app.services.recommendation_service import generate_outfit_recommendations, adjust_outfit_with_conversation
@@ -14,15 +15,13 @@ router = APIRouter()
 
 @router.get("/outfits")
 def get_outfit_recommendations(
-    user_id: int,
     occasion: Optional[str] = Query(None),
     style: Optional[str] = Query(None),
     color_preference: Optional[str] = Query(None),
+    user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-  user = db.query(User).filter(User.id == user_id).first()
-  if not user:
-    raise HTTPException(status_code=404, detail="用户不存在")
+  user_id = user.id
 
   # 检查必填字段
   if not user.gender or not user.age:
@@ -177,7 +176,7 @@ def get_outfit_recommendations(
     else:
       # 从数据库批量查询检索到的衣物
       wardrobe = db.query(WardrobeItem).filter(
-        WardrobeItem.id.in_(relevant_item_ids)
+        WardrobeItem.id.in_(relevant_item_ids), WardrobeItem.user_id == user_id
       ).all()
       # 按向量检索的相关性排序
       id_to_item = {item.id: item for item in wardrobe}
@@ -243,13 +242,16 @@ def get_outfit_recommendations(
 @router.post("/select-outfit")
 def select_outfit(
     payload: dict = Body(...),
+    user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
   """用户选择某组推荐作为会话基础"""
   session_id = payload.get("session_id")
   outfit_index = payload.get("outfit_index")  # 推荐组索引（0-based）
   outfit_data = payload.get("outfit_data")  # 推荐组数据（items + description）
-  user_id = payload.get("user_id")
+  user_id = user.id
+  if payload.get("user_id", user_id) != user_id:
+    raise HTTPException(status_code=403, detail="无权访问此账户")
   
   if not session_id or outfit_index is None or not outfit_data:
     raise HTTPException(status_code=400, detail="缺少必要参数")
@@ -260,11 +262,19 @@ def select_outfit(
     raise HTTPException(status_code=404, detail="会话不存在")
   
   # 验证用户权限
-  if session.user_id != user_id:
+  if session.user_id != user.id:
     raise HTTPException(status_code=403, detail="无权操作此会话")
   
   # 提取衣物ID
   outfit_ids = [item["id"] for item in outfit_data.get("items", [])]
+  if outfit_ids:
+    owned_ids = {
+      item_id for (item_id,) in db.query(WardrobeItem.id).filter(
+        WardrobeItem.id.in_(outfit_ids), WardrobeItem.user_id == user_id
+      ).all()
+    }
+    if owned_ids != set(outfit_ids):
+      raise HTTPException(status_code=403, detail="方案包含当前衣橱中不存在的衣物")
   description = outfit_data.get("description", "已选择推荐方案")
   
   # 保存到会话历史
@@ -287,7 +297,7 @@ def select_outfit(
   # 查询衣物详情
   items_map = {}
   if all_item_ids:
-    items = db.query(WardrobeItem).filter(WardrobeItem.id.in_(all_item_ids)).all()
+    items = db.query(WardrobeItem).filter(WardrobeItem.id.in_(all_item_ids), WardrobeItem.user_id == user.id).all()
     for item in items:
       items_map[item.id] = {
         "id": item.id,
@@ -308,12 +318,15 @@ def select_outfit(
 @router.post("/adjust")
 def adjust_outfit(
     payload: dict = Body(...),
+    user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
   """根据用户反馈调整穿搭方案（多轮对话）"""
   session_id = payload.get("session_id")
   adjustment_request = payload.get("adjustment_request")
-  user_id = payload.get("user_id")
+  user_id = user.id
+  if payload.get("user_id", user_id) != user_id:
+    raise HTTPException(status_code=403, detail="无权访问此账户")
   
   if not session_id or not adjustment_request:
     raise HTTPException(status_code=400, detail="缺少session_id或adjustment_request")
@@ -324,7 +337,7 @@ def adjust_outfit(
     raise HTTPException(status_code=404, detail="会话不存在")
   
   # 验证用户权限
-  if session.user_id != user_id:
+  if session.user_id != user.id:
     raise HTTPException(status_code=403, detail="无权操作此会话")
   
   # 检查会话是否过期（3天）
@@ -337,10 +350,6 @@ def adjust_outfit(
   # 记录用户调整请求
   ConversationManager.add_message(db, session_id, "user", adjustment_request)
   
-  # 获取用户和衣物数据
-  user = db.query(User).filter(User.id == user_id).first()
-  if not user:
-    raise HTTPException(status_code=404, detail="用户不存在")
   
   # 获取天气信息
   city = user.city or "北京"
@@ -390,7 +399,7 @@ def adjust_outfit(
       wardrobe = db.query(WardrobeItem).filter(WardrobeItem.user_id == user_id).all()
     else:
       wardrobe = db.query(WardrobeItem).filter(
-        WardrobeItem.id.in_(relevant_item_ids)
+        WardrobeItem.id.in_(relevant_item_ids), WardrobeItem.user_id == user_id
       ).all()
       id_to_item = {item.id: item for item in wardrobe}
       wardrobe = [id_to_item[item_id] for item_id in relevant_item_ids if item_id in id_to_item]
@@ -458,7 +467,7 @@ def adjust_outfit(
   # 批量查询衣物信息
   items_map = {}
   if all_item_ids:
-    items = db.query(WardrobeItem).filter(WardrobeItem.id.in_(all_item_ids)).all()
+    items = db.query(WardrobeItem).filter(WardrobeItem.id.in_(all_item_ids), WardrobeItem.user_id == user.id).all()
     items_map = {
       item.id: {
         "id": item.id,
@@ -480,15 +489,15 @@ def adjust_outfit(
 
 @router.get("/sessions")
 def get_user_sessions(
-    user_id: int = Query(...),
     limit: int = Query(20, ge=1, le=100),
     offset: int = Query(0, ge=0),
+    user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
   """获取用户的会话列表（自动过滤过期会话）"""
   from datetime import datetime, timedelta
   
-  sessions = ConversationManager.get_user_sessions(db, user_id, limit, offset)
+  sessions = ConversationManager.get_user_sessions(db, user.id, limit, offset)
   
   # 过滤3天前的会话不显示（处理updated_at为None的情况）
   cutoff_date = datetime.now() - timedelta(days=3)
@@ -515,7 +524,7 @@ def get_user_sessions(
 @router.get("/sessions/{session_id}")
 def get_session_detail(
     session_id: str,
-    user_id: int = Query(...),
+    user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
   """获取会话详情和完整历史"""
@@ -523,7 +532,7 @@ def get_session_detail(
   if not session:
     raise HTTPException(status_code=404, detail="会话不存在")
   
-  if session.user_id != user_id:
+  if session.user_id != user.id:
     raise HTTPException(status_code=403, detail="无权访问此会话")
   
   # 获取对话中涉及的所有衣物ID
@@ -535,7 +544,7 @@ def get_session_detail(
   # 批量查询衣物信息
   items_map = {}
   if all_item_ids:
-    items = db.query(WardrobeItem).filter(WardrobeItem.id.in_(all_item_ids)).all()
+    items = db.query(WardrobeItem).filter(WardrobeItem.id.in_(all_item_ids), WardrobeItem.user_id == user.id).all()
     items_map = {
       item.id: {
         "id": item.id,
@@ -562,7 +571,7 @@ def get_session_detail(
 def delete_conversation_message(
     session_id: str,
     message_index: int,
-    user_id: int = Query(...),
+    user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
   """删除对话中的特定消息"""
@@ -571,7 +580,7 @@ def delete_conversation_message(
   if not session:
     raise HTTPException(status_code=404, detail="会话不存在")
   
-  if session.user_id != user_id:
+  if session.user_id != user.id:
     raise HTTPException(status_code=403, detail="无权操作此会话")
   
   try:
@@ -588,7 +597,7 @@ def delete_conversation_message(
 @router.delete("/sessions/{session_id}")
 def delete_session(
     session_id: str,
-    user_id: int = Query(...),
+    user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
   """删除整个会话"""
@@ -597,7 +606,7 @@ def delete_session(
   if not session:
     raise HTTPException(status_code=404, detail="会话不存在")
   
-  if session.user_id != user_id:
+  if session.user_id != user.id:
     raise HTTPException(status_code=403, detail="无权删除此会话")
   
   # 删除会话
@@ -611,11 +620,11 @@ def delete_session(
 
 @router.delete("/sessions")
 def delete_all_sessions(
-    user_id: int = Query(...),
+    user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
   """清空用户的所有会话"""
-  count = ConversationManager.delete_all_user_sessions(db, user_id)
+  count = ConversationManager.delete_all_user_sessions(db, user.id)
   
   return {
     "success": True,
